@@ -41,6 +41,14 @@ func (g GitHub) request(ctx context.Context, method, endpoint string, body io.Re
 	req.Header.Set("Content-Type", "application/json")
 	if req.URL.Host == "uploads.github.com" {
 		req.Header.Set("Content-Type", "application/octet-stream")
+		// GitHub's asset endpoint requires Content-Length, not chunked transfer.
+		if f, ok := body.(*os.File); ok {
+			info, err := f.Stat()
+			if err != nil {
+				return err
+			}
+			req.ContentLength = info.Size()
+		}
 	}
 	w, stream := result.(io.Writer)
 	if stream {

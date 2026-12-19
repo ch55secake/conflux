@@ -50,6 +50,9 @@ func TestPublish(t *testing.T) {
 			value = draft
 		case path == "releases/7/assets" && req.Method == "POST":
 			n := req.URL.Query().Get("name")
+			if req.ContentLength != int64(len(n)) {
+				t.Fatalf("wrong upload length for %s: %d", n, req.ContentLength)
+			}
 			if n == "b" && writes == 3 {
 				return nil, fmt.Errorf("upload interrupted")
 			}

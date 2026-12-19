@@ -11,7 +11,7 @@ func TestOffline(t *testing.T) {
 	read := func(c observe.Config, tag string) observe.Snapshot {
 		return observe.Snapshot{Tag: tag, Problem: "offline"}
 	}
-	args := []string{"plan", "--config", "../../examples/nova/conflux.toml", "--tag", "v1.0.29"}
+	args := []string{"plan", "--config", "examples/nova/conflux.toml", "--tag", "v1.0.29"}
 	var out bytes.Buffer
 	if run(t.Context(), args, &out, &out, read) != 1 || out.String() != "ch55secake/nova v1.0.29 \nGitHub: unknown\nAssets: 0/5 (unknown)\nHomebrew:  unknown\nPR: unknown\nAction: blocked\noffline\n" {
 		t.Fatal(out.String())

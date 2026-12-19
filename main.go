@@ -105,7 +105,11 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 		} else if s.Problem != "" || s.Stale {
 			pr = "unknown"
 		}
-		_, e = fmt.Fprintf(out, "%s %s %s\nGitHub: %s\nAssets: %d/%d (%s)\nHomebrew: %s %s\nPR: %s\n", c.Repository, s.Tag, s.Commit, r.Publication, len(s.Assets), len(c.Artifacts.Targets)+1, r.Integrity, s.Tap.Tag, r.Distribution, pr)
+		expected := len(c.Names(s.Tag))
+		if s.Layout != nil {
+			expected = len(s.Layout)
+		}
+		_, e = fmt.Fprintf(out, "%s %s %s\nGitHub: %s\nAssets: %d/%d (%s)\nHomebrew: %s %s\nPR: %s\n", c.Repository, s.Tag, s.Commit, r.Publication, len(s.Assets), expected+1, r.Integrity, s.Tap.Tag, r.Distribution, pr)
 		if e == nil && (args[0] == "plan" || dry) {
 			_, e = fmt.Fprintln(out, "Action:", r.Action)
 			if e == nil && r.Distribution == "pending_distribution" {

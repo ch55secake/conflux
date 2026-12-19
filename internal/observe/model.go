@@ -19,10 +19,13 @@ type Config struct {
 	}
 	Repository string
 	Artifacts  struct {
+		Layout             string
+		Files              map[string]string
 		Archive, Checksums string
 		Targets            []string
 	}
 	Homebrew struct {
+		Cask                 string
 		QuietPeriod          string `toml:"quiet_period"`
 		MaximumDelay         string `toml:"maximum_delay"`
 		Tap, Formula, Branch string
@@ -40,8 +43,8 @@ func Load(r io.Reader) (Config, error) {
 	}
 	h := c.Homebrew
 	repo := regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
-	hasTap := h.Tap != "" || h.Formula != "" || h.Branch != "" || len(h.Resources) > 0
-	if !repo.MatchString(c.Repository) || hasTap && (!repo.MatchString(h.Tap) || h.Formula == "" || h.Branch == "") || c.Artifacts.Checksums == "" || len(c.Artifacts.Targets) == 0 {
+	hasTap := h.Tap != "" || h.Formula != "" || h.Cask != "" || h.Branch != "" || len(h.Resources) > 0
+	if !repo.MatchString(c.Repository) || hasTap && (!repo.MatchString(h.Tap) || h.Formula == "" && h.Cask == "" || h.Branch == "") || c.Artifacts.Checksums == "" || len(c.Artifacts.Targets)+len(c.Artifacts.Files) == 0 {
 		return c, fmt.Errorf("incomplete configuration")
 	}
 	for _, t := range c.Artifacts.Targets {
@@ -54,13 +57,16 @@ func Load(r io.Reader) (Config, error) {
 			return c, fmt.Errorf("invalid resource")
 		}
 	}
-	if len(c.Names("v1.0.0")) != len(c.Artifacts.Targets) || c.Artifacts.Archive == "" {
+	if len(c.Names("v1.0.0")) != len(c.Artifacts.Targets)+len(c.Artifacts.Files) || len(c.Artifacts.Targets) > 0 && c.Artifacts.Archive == "" {
 		return c, fmt.Errorf("invalid archive template")
 	}
 	return c, nil
 }
 func (c Config) Names(tag string) map[string]string {
 	out := map[string]string{}
+	for role, n := range c.Artifacts.Files {
+		out[strings.ReplaceAll(n, "{version}", strings.TrimPrefix(tag, "v"))] = role
+	}
 	for _, t := range c.Artifacts.Targets {
 		os, arch, _ := strings.Cut(t, "/")
 		triple := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[arch] + map[string]string{"darwin": "-apple-darwin", "linux": "-unknown-linux-gnu"}[os]
@@ -75,6 +81,8 @@ type Package struct {
 	Pins map[string]string
 }
 type Snapshot struct {
+	Layout                                  map[string]string
+	CaskSource                              string `json:"-"`
 	FormulaSource                           string `json:"-"`
 	ProposalCommit                          string
 	Observed, FirstPending, PublishedAt     time.Time
@@ -102,6 +110,9 @@ func (c Config) Evaluate(s Snapshot) Report {
 		return r
 	}
 	names := c.Names(s.Tag)
+	if s.Layout != nil {
+		names = s.Layout
+	}
 	r.Integrity = "failed"
 	r.Reason = "incomplete or inconsistent release inventory"
 	if len(s.Assets) != len(names)+1 || len(s.Checksums) != len(names) || !digest.MatchString(s.Assets[c.Artifacts.Checksums]) {
@@ -112,7 +123,9 @@ func (c Config) Evaluate(s Snapshot) Report {
 		if !digest.MatchString(s.Assets[n]) || s.Assets[n] != s.Checksums[n] {
 			return r
 		}
-		want[t] = s.Assets[n]
+		if c.Homebrew.Cask == "" || t == "cli" || t == "desktop" {
+			want[t] = s.Assets[n]
+		}
 	}
 	r.Integrity = "consistent"
 	if c.Homebrew.Tap == "" {

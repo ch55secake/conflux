@@ -19,14 +19,24 @@ func (c Config) RecoverHomebrew(ctx context.Context, s Snapshot, get Download, s
 	}
 	h := c.Homebrew
 	recipe := brew.Recipe{Source: s.FormulaSource, Path: h.Formula, Current: s.Tap.Tag[1:]}
-	for n := range c.Names("v{version}") {
+	var recipes []brew.Recipe
+	for n, role := range c.Names("v{version}") {
 		name := strings.ReplaceAll(n, "{version}", s.Tag[1:])
+		if h.Cask != "" && role != "cli" {
+			if role == "desktop" {
+				recipes = append(recipes, brew.Recipe{Path: h.Cask, Source: s.CaskSource, Current: s.Tap.Tag[1:], Pins: []brew.Pin{{URL: "https://github.com/" + c.Repository + "/releases/download/v{version}/" + n, Digest: s.Assets[name]}}})
+			}
+			continue
+		}
 		recipe.Pins = append(recipe.Pins, brew.Pin{URL: "https://github.com/" + c.Repository + "/releases/download/v{version}/" + n, Digest: s.Assets[name]})
 	}
 	for _, resource := range h.Resources {
 		recipe.Pins = append(recipe.Pins, brew.Pin{URL: "https://raw.githubusercontent.com/" + c.Repository + "/v{version}/" + resource.Path, Digest: s.Resources[resource.Name]})
 	}
-	files, e := brew.Render(s.Tag[1:], recipe)
+	if h.Formula != "" {
+		recipes = append(recipes, recipe)
+	}
+	files, e := brew.Render(s.Tag[1:], recipes...)
 	if e != nil {
 		return block(e)
 	}

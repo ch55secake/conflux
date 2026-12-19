@@ -18,8 +18,9 @@ import (
 )
 
 type GitHub struct {
-	Client *http.Client
-	Token  string
+	Client   *http.Client
+	Token    string
+	Progress func(action, name string)
 }
 type upload struct {
 	ID                  int64
@@ -69,6 +70,10 @@ func (g GitHub) request(ctx context.Context, method, endpoint string, body io.Re
 	return json.NewDecoder(res.Body).Decode(result)
 }
 func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes string) error {
+	progress := g.Progress
+	if progress == nil {
+		progress = func(string, string) {}
+	}
 	if !strings.HasPrefix(m.Tag, "v") || Channel(m.Channel, m.Tag[1:]) != nil {
 		return fmt.Errorf("invalid channel tag")
 	}
@@ -119,6 +124,7 @@ func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 		if !r.Draft {
 			return fmt.Errorf("expected draft")
 		}
+		progress("draft", m.Tag)
 	}
 	if r.ID <= 0 || r.Tag != m.Tag || r.Prerelease != pre {
 		return fmt.Errorf("release metadata mismatch")
@@ -133,6 +139,7 @@ func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 	}
 	for _, name := range slices.Sorted(maps.Keys(m.Assets)) {
 		if seen[name] {
+			progress("reusing", name)
 			continue
 		}
 		if !r.Draft {
@@ -151,6 +158,7 @@ func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 		if a.Name != name || a.State != "uploaded" {
 			return fmt.Errorf("incomplete upload %s", name)
 		}
+		progress("uploaded", name)
 	}
 	var fresh remote
 	if e := g.request(ctx, "GET", endpoint, nil, &fresh); e != nil {
@@ -169,6 +177,10 @@ func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 			return e
 		}
 		verified[a.Name] = fmt.Sprintf("%x", h.Sum(nil))
+		if verified[a.Name] != m.Assets[a.Name] {
+			return fmt.Errorf("downloaded asset mismatch: %s", a.Name)
+		}
+		progress("verified", a.Name)
 	}
 	if !maps.Equal(m.Assets, verified) {
 		return fmt.Errorf("downloaded asset mismatch")

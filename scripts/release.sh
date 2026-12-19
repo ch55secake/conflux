@@ -15,10 +15,12 @@ for os in darwin linux; do
     archive="dist/conflux_${version}_${os}_${arch}.tar.gz"
     case "$stage" in
       build)
+        printf '    • target    %s/%s\n' "$os" "$arch"
         CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
           -ldflags "-s -w -X main.version=$version" -o "$work/conflux" .
         ;;
       package)
+        printf '    • archive   %s\n' "$archive"
         mkdir -p dist
         # Normalize tar metadata so a draft retry produces the same bytes.
         python3 - "$work/conflux" "$archive" <<'PY'
@@ -47,7 +49,8 @@ PY
         grep -Fq "GOARCH=$arch" <<< "$metadata"
         if [[ "$os/$arch" == "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]]; then
           test "$("$binary" --version)" = "conflux $version"
-          "$binary" --help
+          "$binary" --help > /dev/null
+          printf '    • smoke     conflux %s on %s/%s\n' "$version" "$os" "$arch"
         fi
         ;;
     esac
@@ -56,5 +59,5 @@ done
 
 case "$stage" in
   package) (cd dist && shasum -a 256 -- *.tar.gz > checksums.txt) ;;
-  verify) (cd dist && shasum -a 256 -c checksums.txt) ;;
+  verify) (cd dist && shasum -a 256 -c checksums.txt | sed 's/^/    /') ;;
 esac

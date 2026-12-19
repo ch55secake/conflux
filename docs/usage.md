@@ -46,6 +46,8 @@ conflux history --stage verify --json releases/*.json
 
 `consistent` means the checksum file agrees with the expected asset inventory and GitHub digests. `verified` means the downloaded bytes also match. `status`, `plan` and `verify` exit with 1 for blocked decisions or output failures and 2 for invocation or configuration errors.
 
+`verify` shows each file and its SHA-256 prefix after checking the full digest. Use `--json` for full digests and stable status fields. Human-readable output uses color in terminals and GitHub Actions. Set `NO_COLOR=1` to disable color or `CLICOLOR_FORCE=1` to enable it in other logs.
+
 ## Terminal controls
 
 `CONFLUX_PROJECTS` accepts a colon-separated list of directories or configuration paths on macOS and Linux. History reads `release.json` and `releases/*.json` beside each config.
@@ -73,6 +75,8 @@ conflux recover --tag v1.0.1 --apply    # Resume that tag from release.json
 ```
 
 Keep one manifest per version. Use `--manifest` to select its path and `--assets` for the output directory (default `dist`). Keep the manifest outside the asset directory. Add `--github` for publication with `GH_TOKEN` and a remote lightweight tag at the pinned commit.
+
+Release progress goes to stderr. When you capture `conflux release` in a script, stdout still contains the repository, tag and full commit on one line. A retry marks completed stages with `↷` and runs only the remaining work.
 
 For a schema-1 manifest with known output hashes, run individual stages in a disposable checkout: `conflux stage prepare`, `conflux stage build -- make build`, `conflux stage package -- make package`, then `conflux stage verify`. Preparation creates a local tag and recovery ref.
 

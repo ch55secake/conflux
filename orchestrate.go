@@ -14,12 +14,14 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 )
 
 func onlyHomebrew(args []string) bool {
 	return slices.Contains(args, "--only") || slices.Contains(args, "--only=homebrew")
 }
 func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) error {
+	start := time.Now()
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	config := fs.String("config", "conflux.toml", "release configuration")
@@ -138,8 +140,24 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 			return e
 		}
 	}
-	if _, e = fmt.Fprintf(out, "%s %s %s\n", m.Repository, m.Tag, m.Commit); e != nil {
-		return e
+	log := output(errOut)
+	if terminal(out) {
+		header := output(out)
+		header.heading(args[0], m.Repository+"  "+m.Tag)
+		header.item("commit", m.Commit)
+		header.item("channel", m.Channel+" · "+m.Builder)
+		if !*apply {
+			header.item("manifest", *path)
+			header.result("→", info, "Preview only. Add --apply to run the stages", start)
+		}
+		if header.err != nil {
+			return header.err
+		}
+	} else {
+		// scripts/release-source.sh reads these three fields from stdout.
+		if _, e = fmt.Fprintf(out, "%s %s %s\n", m.Repository, m.Tag, m.Commit); e != nil {
+			return e
+		}
 	}
 	if !*apply {
 		return nil
@@ -167,14 +185,14 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 	}
 	scripts := map[string][]string{"build": c.Release.Build, "package": c.Release.Package, "verify": c.Release.Verify}
 	for _, name := range steps {
-		argv := []string{name, "--manifest", *path, "--assets", *assets}
-		if *github {
-			argv = append(argv, "--github")
-		}
-		argv = append(argv, "--")
-		if stageCommand(ctx, append(argv, scripts[name]...), errOut) != 0 {
-			return fmt.Errorf("%s stopped at %s", m.Tag, name)
+		if e := runStage(ctx, log, name, *path, *assets, ".", *github, scripts[name]); e != nil {
+			return fmt.Errorf("%s: %w", m.Tag, e)
 		}
 	}
+	message := m.Tag + " ready locally · " + *path
+	if *github {
+		message = m.Tag + " published on GitHub"
+	}
+	log.result("✓", good, message, start)
 	return nil
 }

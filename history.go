@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/ch55secake/conflux/internal/ledger"
 	"io"
-	"time"
 )
 
 func history(args []string, out io.Writer) error {
@@ -31,10 +30,31 @@ func history(args []string, out io.Writer) error {
 	if *machine {
 		return json.NewEncoder(out).Encode(rows)
 	}
+	log := output(out)
+	log.heading("history", "newest first · UTC")
+	if len(rows) == 0 {
+		log.line("  No matching release events")
+	}
+	var last string
 	for _, r := range rows {
-		if _, e = fmt.Fprintf(out, "%s %s %s %s %s %s %s %s\n", r.At.UTC().Format(time.RFC3339), r.Repository, r.Tag, r.Channel, r.Stage, r.State, r.Duration, r.Detail); e != nil {
-			return e
+		group := label(r.Repository + "  " + r.Tag + "  " + r.Channel)
+		if group != last {
+			log.line("  %s", log.paint(info, group))
+			last = group
+		}
+		mark := map[string]string{"ok": "✓", "failed": "✗", "running": "•"}[r.State]
+		state := r.State
+		if state == "running" {
+			state = "started"
+		}
+		text := fmt.Sprintf("%s  %-8s", log.paint(dim, r.At.UTC().Format("2006-01-02 15:04:05")), label(state))
+		if r.Duration > 0 {
+			text += " " + elapsed(r.Duration)
+		}
+		log.row(mark, label(r.Stage), text)
+		if r.Detail != "" {
+			log.item("detail", r.Detail)
 		}
 	}
-	return nil
+	return log.err
 }

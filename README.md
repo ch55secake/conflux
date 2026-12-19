@@ -12,15 +12,17 @@ Here’s a real release where GitHub was ahead of the tap:
 
 ```console
 $ conflux plan --config examples/caelum/conflux.toml
-caelurium/caelum v0.1.317 ea27778af401ef37d63a832b5d54dc3dc979d2ba
-GitHub: published
-Assets: 5/5 (consistent)
-Homebrew: v0.1.310 pending_distribution
-PR: #317 v0.1.317
-Action: wait
+  ◆ conflux plan  caelurium/caelum
+
+  ✓ GitHub      v0.1.318  published  ·  34b890c6
+  ✓ Assets      5/5  checksums match GitHub
+  ! Homebrew    v0.1.310  update pending
+    • PR #319   v0.1.318 · https://github.com/ch55secake/homebrew-tap/pull/319
+
+  → Wait for Homebrew PR #319 to merge  5.4s
 ```
 
-**Why wait?** [PR #317](https://github.com/ch55secake/homebrew-tap/pull/317) already contained the matching CLI formula and desktop cask. The release was ready. Only the tap PR needed review and merge.
+**Why wait?** [PR #319](https://github.com/ch55secake/homebrew-tap/pull/319) already contained the matching CLI formula and desktop cask. The release was ready. Only the tap PR needed review and merge.
 
 | What Conflux finds | What to do |
 | --- | --- |

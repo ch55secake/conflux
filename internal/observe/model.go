@@ -69,6 +69,8 @@ type Package struct {
 	Pins map[string]string
 }
 type Snapshot struct {
+	FormulaSource                           string `json:"-"`
+	ProposalCommit                          string
 	Observed, FirstPending, PublishedAt     time.Time
 	AssetIDs                                map[string]int64
 	Tag, Latest, Commit, TapCommit, Problem string

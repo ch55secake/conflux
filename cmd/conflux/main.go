@@ -14,12 +14,12 @@ import (
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	code := run(os.Args[1:], os.Stdout, os.Stderr, observe.GitHub(ctx).Observe)
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, observe.GitHub(ctx).Observe)
 	os.Exit(code)
 }
-func run(args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
-	if len(args) == 0 || args[0] != "status" && args[0] != "plan" {
-		fmt.Fprintln(errOut, "usage: conflux status|plan [--config conflux.toml] [--tag vX.Y.Z] [--json]")
+func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
+	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" {
+		fmt.Fprintln(errOut, "usage: conflux status|plan|verify [--config conflux.toml] [--tag vX.Y.Z] [--json]")
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -43,6 +43,9 @@ func run(args []string, out, errOut io.Writer, read func(observe.Config, string)
 	}
 	s := read(c, *tag)
 	r := c.Evaluate(s)
+	if args[0] == "verify" {
+		r = c.Verify(s, observe.Stream(ctx, c.Repository))
+	}
 	if *machine {
 		e = json.NewEncoder(out).Encode(struct {
 			Repository string

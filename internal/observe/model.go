@@ -65,6 +65,7 @@ type Package struct {
 	Pins map[string]string
 }
 type Snapshot struct {
+	AssetIDs                                map[string]int64
 	Tag, Latest, Commit, TapCommit, Problem string
 	Published, Stale                        bool
 	Assets, Checksums, Resources            map[string]string

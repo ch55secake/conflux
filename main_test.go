@@ -22,3 +22,8 @@ func TestOffline(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+func TestTerminalSelection(t *testing.T) {
+	if !interactive(nil, true, true, false) || interactive(nil, false, true, false) || interactive(nil, true, false, false) || interactive(nil, true, true, true) || interactive([]string{"status", "--json"}, true, true, false) {
+		t.Fatal("incorrect terminal selection")
+	}
+}

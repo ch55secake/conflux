@@ -6,17 +6,27 @@ import (
 	"flag"
 	"fmt"
 	"github.com/ch55secake/conflux/internal/observe"
+	"github.com/ch55secake/conflux/internal/tui"
+	"github.com/charmbracelet/x/term"
 	"io"
 	"os"
 	"time"
 )
 
 func main() {
+	if interactive(os.Args[1:], term.IsTerminal(os.Stdin.Fd()), term.IsTerminal(os.Stdout.Fd()), os.Getenv("CI") != "" || os.Getenv("GITHUB_ACTIONS") != "") {
+		if e := tui.Run(os.Getenv("CONFLUX_PROJECTS")); e != nil {
+			_, _ = fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, observe.GitHub(ctx).Observe)
 	os.Exit(code)
 }
+func interactive(args []string, in, out, ci bool) bool { return len(args) == 0 && in && out && !ci }
 func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
 	if len(args) > 0 && args[0] == "rollback" {
 		if e := rollback(args[1:], out); e != nil {

@@ -4,6 +4,8 @@ Inspect releases and plan Homebrew reconciliation without a server. Requires Go 
 
 See the [migration cookbook](docs/migration.md) for Nova, Helios, Izanami, Caelum and Tachyon.
 
+Run `conflux` in an interactive terminal for the dashboard. Set `CONFLUX_PROJECTS` to a path list of checkout directories or config files, e.g. `CONFLUX_PROJECTS=examples/nova:examples/caelum conflux`. Use ↑/↓ or j/k to select, r to refresh and q to quit. Explicit commands, pipes and CI skip the dashboard.
+
 ```sh
 go build -o bin/conflux .
 ./bin/conflux status --config examples/nova/conflux.toml

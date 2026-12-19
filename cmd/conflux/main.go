@@ -19,7 +19,7 @@ func main() {
 }
 func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
 	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" {
-		fmt.Fprintln(errOut, "usage: conflux status|plan|verify [--config conflux.toml] [--tag vX.Y.Z] [--json]")
+		_, _ = fmt.Fprintln(errOut, "usage: conflux status|plan|verify [--config conflux.toml] [--tag vX.Y.Z] [--json]")
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -32,13 +32,13 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	}
 	f, e := os.Open(*config)
 	if e != nil {
-		fmt.Fprintln(errOut, e)
+		_, _ = fmt.Fprintln(errOut, e)
 		return 2
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	c, e := observe.Load(f)
 	if e != nil {
-		fmt.Fprintln(errOut, e)
+		_, _ = fmt.Fprintln(errOut, e)
 		return 2
 	}
 	s := read(c, *tag)

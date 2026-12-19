@@ -81,6 +81,7 @@ type Package struct {
 	Pins map[string]string
 }
 type Snapshot struct {
+	PRBranch, PRBody                        string `json:"-"`
 	Layout                                  map[string]string
 	CaskSource                              string `json:"-"`
 	FormulaSource                           string `json:"-"`

@@ -30,6 +30,10 @@ type loaded struct {
 	project project
 }
 type model struct {
+	prompt                  *request
+	busy                    bool
+	message                 string
+	execute                 func(context.Context, request) string
 	tab, offset             int
 	ctx                     context.Context
 	projects                []project
@@ -39,7 +43,7 @@ type model struct {
 func Run(paths string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m := &model{ctx: ctx, width: 80, height: 24}
+	m := &model{ctx: ctx, width: 80, height: 24, execute: execute}
 	if paths == "" {
 		paths = "."
 	}
@@ -90,13 +94,38 @@ func (m *model) Init() tea.Cmd {
 }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case result:
+		m.busy = false
+		m.message = string(v)
+		return m, m.Init()
 	case tea.WindowSizeMsg:
 		m.width = v.Width
 		m.height = v.Height
 	case loaded:
 		m.projects[v.index] = v.project
 	case tea.KeyPressMsg:
+		if m.busy {
+			return m, nil
+		}
+		if m.prompt != nil {
+			switch v.String() {
+			case "esc", "n", "ctrl+c":
+				m.prompt = nil
+				m.message = "Cancelled"
+			case "y":
+				req := *m.prompt
+				m.prompt = nil
+				m.busy = true
+				m.message = "Running " + req.title + "…"
+				return m, func() tea.Msg { return result(m.execute(m.ctx, req)) }
+			}
+			return m, nil
+		}
 		switch v.String() {
+		case "v", "b", "R", "L":
+			m.prompt, m.message = preview(m.projects[m.selected], v.String())
+		case "esc":
+			m.message = ""
 		case "ctrl+c", "q":
 			return m, tea.Quit
 		case "up", "k":
@@ -161,12 +190,24 @@ func (m *model) View() tea.View {
 		detailWidth = w - left - 3
 	}
 	detail := m.detail(p, detailWidth, height)
+	if m.prompt != nil {
+		detail = m.prompt.view(detailWidth)
+	}
+	if m.message != "" && m.prompt == nil {
+		detail = brand.Render("Operation") + "\n" + ansi.Hardwrap(clean(m.message), detailWidth, true) + "\n\n" + muted.Render("esc  dismiss")
+	}
 	body := detail
 	if wide {
 		body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(left).Render(strings.Join(rows, "\n")), "   ", lipgloss.NewStyle().Width(w-left-3).Render(detail))
 	}
 	header := brand.Render(" CONFLUX") + "  " + muted.Render(fmt.Sprintf("Releases   %d / %d", m.selected+1, len(m.projects)))
-	footer := muted.Render(" ↑↓ repo   tab view   pgup/dn scroll   r refresh   q quit")
+	footer := muted.Render(" ↑↓ repo  tab view  r refresh  q quit  v verify  b tap preview  L release  R recover")
+	if m.prompt != nil {
+		footer = brand.Render(" y confirm   esc cancel")
+	}
+	if m.busy {
+		footer = muted.Render(" Operation in progress…")
+	}
 	frame := ansi.Truncate(header, w, "") + "\n\n" + lipgloss.NewStyle().Width(w).Height(height).MaxHeight(height).Render(body) + "\n\n" + ansi.Truncate(footer, w, "")
 	view := tea.NewView(lipgloss.NewStyle().MaxHeight(h).MaxWidth(w).Render(frame))
 	view.AltScreen = true

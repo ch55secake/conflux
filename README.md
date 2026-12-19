@@ -6,6 +6,10 @@ See the [migration cookbook](docs/migration.md) for Nova, Helios, Izanami, Caelu
 
 Run `conflux` in an interactive terminal for the dashboard. Set `CONFLUX_PROJECTS` to a path list of checkout directories or config files, e.g. `CONFLUX_PROJECTS=examples/nova:examples/caelum conflux`. Use ↑/↓ or j/k to select, r to refresh and q to quit. Explicit commands, pipes and CI skip the dashboard.
 
+Tab cycles through overview, stages, assets, history and diagnostics. Page Up/Down scrolls. Local history reads `release.json` and `releases/*.json` beside each configuration.
+
+Press v to verify release bytes, b to preview Homebrew recovery, L to prepare a local patch release or R to resume local stages. Review the repository, commit, tag and scope; press y to confirm or Esc to cancel. Local release actions require a matching origin and push permission. The dashboard records operations in the user configuration directory under `conflux/actions.jsonl`. Publication remains an explicit CLI operation.
+
 ```sh
 go build -o bin/conflux .
 ./bin/conflux status --config examples/nova/conflux.toml

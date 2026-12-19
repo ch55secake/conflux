@@ -18,6 +18,13 @@ func main() {
 	os.Exit(code)
 }
 func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
+	if len(args) > 0 && args[0] == "init" {
+		if e := initialize(args[1:], out); e != nil {
+			_, _ = fmt.Fprintln(errOut, e)
+			return 1
+		}
+		return 0
+	}
 	if len(args) > 0 && (args[0] == "release" || args[0] == "recover" && !onlyHomebrew(args)) {
 		if e := orchestrate(ctx, args, out, errOut); e != nil {
 			_, _ = fmt.Fprintln(errOut, e)

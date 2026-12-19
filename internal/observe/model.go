@@ -37,7 +37,8 @@ func Load(r io.Reader) (Config, error) {
 	}
 	h := c.Homebrew
 	repo := regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
-	if !repo.MatchString(c.Repository) || !repo.MatchString(h.Tap) || h.Formula == "" || h.Branch == "" || c.Artifacts.Checksums == "" || len(c.Artifacts.Targets) == 0 {
+	hasTap := h.Tap != "" || h.Formula != "" || h.Branch != "" || len(h.Resources) > 0
+	if !repo.MatchString(c.Repository) || hasTap && (!repo.MatchString(h.Tap) || h.Formula == "" || h.Branch == "") || c.Artifacts.Checksums == "" || len(c.Artifacts.Targets) == 0 {
 		return c, fmt.Errorf("incomplete configuration")
 	}
 	for _, t := range c.Artifacts.Targets {
@@ -59,7 +60,8 @@ func (c Config) Names(tag string) map[string]string {
 	out := map[string]string{}
 	for _, t := range c.Artifacts.Targets {
 		os, arch, _ := strings.Cut(t, "/")
-		n := strings.NewReplacer("{version}", strings.TrimPrefix(tag, "v"), "{os}", os, "{arch}", arch).Replace(c.Artifacts.Archive)
+		triple := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[arch] + map[string]string{"darwin": "-apple-darwin", "linux": "-unknown-linux-gnu"}[os]
+		n := strings.NewReplacer("{version}", strings.TrimPrefix(tag, "v"), "{os}", os, "{arch}", arch, "{triple}", triple).Replace(c.Artifacts.Archive)
 		out[n] = t
 	}
 	return out
@@ -110,6 +112,12 @@ func (c Config) Evaluate(s Snapshot) Report {
 		want[t] = s.Assets[n]
 	}
 	r.Integrity = "consistent"
+	if c.Homebrew.Tap == "" {
+		r.Distribution = "not_configured"
+		r.Action = "none"
+		r.Reason = ""
+		return r
+	}
 	r.Reason = "missing distribution evidence"
 	for _, res := range c.Homebrew.Resources {
 		if !digest.MatchString(s.Resources[res.Name]) {

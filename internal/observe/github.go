@@ -54,6 +54,9 @@ type pull struct {
 }
 
 func (g Reader) pulls(c Config) (pull, error) {
+	if c.Homebrew.Tap == "" {
+		return pull{}, nil
+	}
 	var found pull
 	for page := 1; ; page++ {
 		var ps []pull
@@ -138,6 +141,9 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 		if e := g.read(repo+"/commits/"+s.Tag, &a); e != nil {
 			return "", "", e
 		}
+		if tap == "" {
+			return a.SHA, "", nil
+		}
 		e := g.read(tap+"/commits/HEAD", &b)
 		return a.SHA, b.SHA, e
 	}
@@ -145,7 +151,7 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 	if e != nil {
 		return fail(e)
 	}
-	if commit == "" || base == "" {
+	if commit == "" || tap != "" && base == "" {
 		return s
 	}
 	s.Commit = commit
@@ -187,7 +193,9 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 		}
 		return c.parseFormula(b)
 	}
-	s.Tap, e = formula(base)
+	if tap != "" {
+		s.Tap, e = formula(base)
+	}
 	if e != nil {
 		return fail(e)
 	}
@@ -205,7 +213,7 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 	}
 	s.PublishedAt = rel.PublishedAt
 	s.FirstPending = s.PublishedAt
-	if c.Homebrew.QuietPeriod != "" && compare(s.Tap.Tag, s.Tag) < 0 {
+	if tap != "" && c.Homebrew.QuietPeriod != "" && compare(s.Tap.Tag, s.Tag) < 0 {
 		for page := 1; ; page++ {
 			var releases []release
 			if e := g.read(fmt.Sprintf("%s/releases?per_page=100&page=%d", repo, page), &releases); e != nil {

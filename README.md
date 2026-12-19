@@ -4,6 +4,8 @@ Inspect releases and plan Homebrew reconciliation without a server. Requires Go 
 
 See the [migration cookbook](docs/migration.md) for Nova, Helios, Izanami, Caelum and Tachyon.
 
+Conflux publishes a [GitHub release](https://github.com/ch55secake/conflux/releases) after CI passes on `main`. Download the archive for your OS and architecture, check its SHA-256 against `checksums.txt`, then run `conflux --version`. The first version is `1.0.0`; subsequent releases increment the patch version. Re-running a tagged release reuses its version and verifies existing published bytes.
+
 Run `conflux` in an interactive terminal for the dashboard. Set `CONFLUX_PROJECTS` to a path list of checkout directories or config files, e.g. `CONFLUX_PROJECTS=examples/nova:examples/caelum conflux`. Use ↑/↓ or j/k to select, r to refresh and q to quit. Explicit commands, pipes and CI skip the dashboard.
 
 Tab cycles through overview, stages, assets, history and diagnostics. Page Up/Down scrolls. Local history reads `release.json` and `releases/*.json` beside each configuration.

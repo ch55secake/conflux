@@ -1,9 +1,12 @@
 name: Publish with Conflux
 description: Validate a native build, then publish an immutable GitHub release through a verified draft
 inputs:
+  setup-only:
+    description: Install the CLI for later steps without preparing a release
+    default: 'false'
   tag:
     description: Semantic version tag with v prefix
-    required: true
+    default: ''
   commit:
     description: Commit built by the caller (defaults to github.sha)
     default: ''
@@ -40,8 +43,12 @@ runs:
         cache: false
     - name: Build pinned Conflux
       shell: bash
-      run: GOWORK=off go -C "$GITHUB_ACTION_PATH" build -mod=readonly -o "$RUNNER_TEMP/conflux" .
+      run: |
+        mkdir -p "$RUNNER_TEMP/conflux-bin"
+        GOWORK=off go -C "$GITHUB_ACTION_PATH" build -mod=readonly -o "$RUNNER_TEMP/conflux-bin/conflux" .
+        echo "$RUNNER_TEMP/conflux-bin" >> "$GITHUB_PATH"
     - name: Verify inventory and release identity
+      if: inputs.setup-only != 'true'
       shell: bash
       env:
         TAG: ${{ inputs.tag }}

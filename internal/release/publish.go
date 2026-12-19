@@ -32,6 +32,7 @@ type remote struct {
 	ID                int64
 	Draft, Prerelease bool
 	Tag               string `json:"tag_name"`
+	Target            string `json:"target_commitish"`
 	Assets            []upload
 }
 
@@ -158,6 +159,9 @@ func (g GitHub) publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 	}
 	if r.ID <= 0 || r.Tag != m.Tag || r.Prerelease != pre {
 		return fmt.Errorf("release metadata mismatch")
+	}
+	if r.Draft && len(r.Target) == 40 && r.Target != m.Commit {
+		return fmt.Errorf("draft targets a different commit")
 	}
 	endpoint := fmt.Sprintf("%s/releases/%d", root, r.ID)
 	seen := map[string]bool{}

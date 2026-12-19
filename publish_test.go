@@ -36,6 +36,12 @@ files={ app="app-{version}.dmg", cli="cli-{version}" }
 	check(false)
 	write("dist/cli-1.2.3-rc.1", "cli")
 	check(false, "--repo", "org/other")
+	write("conflux.toml", strings.Replace(cfg, `checksums="SHA256SUMS"`, "github_digests=true", 1))
+	check(true)
+	if _, err := os.Stat("dist/SHA256SUMS"); !os.IsNotExist(err) {
+		t.Fatal("digest-only handoff changed the asset list")
+	}
+	write("conflux.toml", cfg)
 	check(true)
 	check(true)
 	write("dist/SHA256SUMS.sig", "signature")

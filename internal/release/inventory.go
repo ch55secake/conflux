@@ -70,6 +70,9 @@ func inventory(dir string, names []string) (map[string]string, error) {
 // Never regenerate an existing checksum list, especially one already signed.
 func Handoff(c observe.Config, tag, dir string) (map[string]string, error) {
 	names := slices.Sorted(maps.Keys(c.Names(tag)))
+	if c.Artifacts.GitHubDigests {
+		return hashFiles(dir, names)
+	}
 	sums := c.Artifacts.Checksums
 	sig := c.Artifacts.Signature
 	if filepath.Base(sums) != sums || !filepath.IsLocal(sums) || slices.Contains(names, sums) || slices.Contains(names, sig) {

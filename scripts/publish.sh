@@ -4,7 +4,7 @@ set -euo pipefail
 args=(publish --repo "$GITHUB_REPOSITORY" --tag "$TAG" --commit "$COMMIT"
       --config "$CONFIG" --assets "$ASSETS" --notes "$NOTES" --title "$TITLE")
 [[ "$SOURCE_ONLY" == true ]] && args+=(--source-only)
-"$RUNNER_TEMP/conflux" "${args[@]}"
+"$RUNNER_TEMP/conflux-bin/conflux" "${args[@]}"
 if [[ "$PUBLISH" == false ]]; then exit 0; fi
 [[ "$PUBLISH" == true && -n "$GH_TOKEN" ]]
 case "$GITHUB_EVENT_NAME" in
@@ -27,4 +27,4 @@ if [[ "$CREATE_TAG" == true ]]; then
     gh api -X POST "$root/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT" --silent
   fi
 fi
-"$RUNNER_TEMP/conflux" "${args[@]}" --apply
+"$RUNNER_TEMP/conflux-bin/conflux" "${args[@]}" --apply

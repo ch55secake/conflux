@@ -2,12 +2,14 @@ package observe
 
 import (
 	"fmt"
+	"github.com/ch55secake/conflux/internal/brew"
 	"github.com/pelletier/go-toml/v2"
 	"go/version"
 	"io"
 	"maps"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -17,6 +19,8 @@ type Config struct {
 		Targets            []string
 	}
 	Homebrew struct {
+		QuietPeriod          string `toml:"quiet_period"`
+		MaximumDelay         string `toml:"maximum_delay"`
 		Tap, Formula, Branch string
 		Resources            []struct{ Name, Path string }
 	}
@@ -65,6 +69,7 @@ type Package struct {
 	Pins map[string]string
 }
 type Snapshot struct {
+	Observed, FirstPending, PublishedAt     time.Time
 	AssetIDs                                map[string]int64
 	Tag, Latest, Commit, TapCommit, Problem string
 	Published, Stale                        bool
@@ -125,6 +130,19 @@ func (c Config) Evaluate(s Snapshot) Report {
 		return r
 	}
 	r.Distribution = "pending_distribution"
+	h := c.Homebrew
+	if h.QuietPeriod != "" || h.MaximumDelay != "" {
+		w, e := (brew.Policy{Quiet: h.QuietPeriod, Maximum: h.MaximumDelay}).Schedule(s.FirstPending, s.PublishedAt)
+		if e != nil || s.Observed.Before(s.PublishedAt) {
+			r.Reason = "invalid batch timing"
+			return r
+		}
+		if !w.Ready(s.Observed) {
+			r.Action = "wait"
+			r.Reason = "batch due " + w.Due.UTC().Format(time.RFC3339)
+			return r
+		}
+	}
 	r.Action = "open_pr"
 	if s.PR != 0 {
 		r.Action = "update_pr"

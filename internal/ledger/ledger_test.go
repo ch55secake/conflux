@@ -12,7 +12,7 @@ import (
 
 func TestPortable(t *testing.T) {
 	path := t.TempDir() + "/release.json"
-	m := Manifest{Schema, "a/b", "v1.0.0", strings.Repeat("a", 40), "stable", "local", map[string]string{"app": fmt.Sprintf("%x", sha256.Sum256([]byte("app")))}, []Event{{"package", "ok", "", time.Now().UTC()}}}
+	m := Manifest{nil, Schema, "a/b", "v1.0.0", strings.Repeat("a", 40), "stable", "local", map[string]string{"app": fmt.Sprintf("%x", sha256.Sum256([]byte("app")))}, []Event{{"package", "ok", "", time.Now().UTC()}}}
 	if e := m.Save(path); e != nil {
 		t.Fatal(e)
 	}

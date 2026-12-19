@@ -17,3 +17,5 @@ Omit `--config` to use `conflux.toml` in the working directory.
 For batched tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` under `[homebrew]`. Plans wait until the quiet period ends or the oldest pending stable release reaches the cap.
 
 For a prepared schema-1 manifest with known output hashes, run `conflux stage prepare --manifest release.json` in a disposable checkout. This creates a local tag and recovery ref. Then use `conflux stage build -- make build`, `conflux stage package -- make package` and `conflux stage verify`. Scripts receive `RELEASE_TAG` and `RELEASE_COMMIT`; `--assets` defaults to `dist`. Keep the manifest outside that directory.
+
+Set `[release]` keys `build`, `package` and `verify` to command arrays. `conflux release --latest 1.0.3` previews the patch version. Add `--apply` to run local stages. Use one `--manifest` path per version; `conflux recover --tag v1.0.4 --apply` resumes from that record. Add `--github` only for publication with `GH_TOKEN` and an existing remote lightweight tag at the pinned commit.

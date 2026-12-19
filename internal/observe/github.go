@@ -49,6 +49,7 @@ type ref struct {
 	}
 }
 type pull struct {
+	Body       string
 	Number     int
 	Head, Base ref
 }
@@ -232,6 +233,8 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 	}
 	if pr.Number != 0 {
 		s.PR = pr.Number
+		s.PRBranch = pr.Head.Ref
+		s.PRBody = pr.Body
 		s.ProposalCommit = pr.Head.SHA
 		s.Proposal, e = formula(pr.Head.SHA)
 		if e != nil {

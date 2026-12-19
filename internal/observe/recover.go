@@ -51,9 +51,11 @@ func (c Config) RecoverHomebrew(ctx context.Context, s Snapshot, get Download, s
 		return block(fmt.Errorf("tap changed since observation"))
 	}
 	p := brew.Proposal{Branch: h.Branch, Owner: c.Repository, Target: s.Tag[1:], Files: files, Expected: head}
-	if _, e = p.Apply(ctx, store, validate); e != nil {
+	number, e := p.Apply(ctx, store, validate)
+	if e != nil {
 		return block(e)
 	}
 	r.Action = "wait"
+	r.Reason = fmt.Sprintf("Homebrew PR #%d", number)
 	return r, files
 }

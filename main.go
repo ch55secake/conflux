@@ -88,15 +88,19 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	machine := fs.Bool("json", false, "output JSON")
 	var only string
 	var dry bool
+	var apply bool
+	var tapDir string
 	if args[0] == "recover" {
 		fs.StringVar(&only, "only", "", "distribution target")
 		fs.BoolVar(&dry, "dry-run", false, "preview changes")
+		fs.BoolVar(&apply, "apply", false, "submit a verified tap proposal")
+		fs.StringVar(&tapDir, "tap-checkout", "", "isolated Homebrew tap checkout")
 	}
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return 2
 	}
-	if args[0] == "recover" && (!dry || only != "homebrew" || *tag == "") {
-		_, _ = fmt.Fprintln(errOut, "recover requires --tag vX.Y.Z --only homebrew --dry-run")
+	if args[0] == "recover" && (dry == apply || apply && tapDir == "" || only != "homebrew" || *tag == "") {
+		_, _ = fmt.Fprintln(errOut, "recover requires --tag vX.Y.Z --only homebrew and either --dry-run or --apply --tap-checkout DIR")
 		return 2
 	}
 	f, e := os.Open(*config)
@@ -113,7 +117,14 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	s := read(c, *tag)
 	r := c.Evaluate(s)
 	var changes map[string]string
-	if dry {
+	if apply && (r.Action == "open_pr" || r.Action == "update_pr") {
+		store, gate, err := tapWriter(ctx, c, s, tapDir)
+		if err != nil {
+			_, _ = fmt.Fprintln(errOut, err)
+			return 1
+		}
+		r, changes = c.RecoverHomebrew(ctx, s, observe.Stream(ctx, c.Repository), store, gate)
+	} else if dry || apply {
 		r, changes = c.RecoverHomebrew(ctx, s, observe.Stream(ctx, c.Repository), nil, nil)
 	}
 	if args[0] == "verify" {

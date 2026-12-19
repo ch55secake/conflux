@@ -22,6 +22,9 @@ inputs:
   notes:
     description: File of additional Markdown release notes
     default: ''
+  changelog:
+    description: Use the reviewed Conflux changelog entry as the release body
+    default: 'false'
   title:
     description: Optional release title
     default: ''
@@ -39,7 +42,7 @@ runs:
   steps:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
       with:
-        go-version: '1.26.5'
+        go-version: '1.26.12'
         cache: false
     - name: Build pinned Conflux
       shell: bash
@@ -57,6 +60,7 @@ runs:
         ASSETS: ${{ inputs.assets }}
         SOURCE_ONLY: ${{ inputs.source-only }}
         NOTES: ${{ inputs.notes }}
+        CHANGELOG: ${{ inputs.changelog }}
         TITLE: ${{ inputs.title }}
         CREATE_TAG: ${{ inputs.create-tag }}
         PUBLISH: ${{ inputs.publish }}

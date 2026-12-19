@@ -29,6 +29,7 @@ func publish(ctx context.Context, args []string, stderr io.Writer) error {
 	commit := fs.String("commit", "", "expected full commit SHA")
 	source := fs.Bool("source-only", false, "publish a release with no uploaded assets")
 	notes := fs.String("notes", "", "Markdown file to prepend to generated release notes")
+	changelog := fs.Bool("changelog", false, "use the approved Conflux changelog entry as release notes")
 	title := fs.String("title", "", "release title")
 	apply := fs.Bool("apply", false, "publish to an existing tag using GH_TOKEN")
 	if err := fs.Parse(args); err != nil {
@@ -46,6 +47,17 @@ func publish(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	var body []byte
+	if *changelog {
+		content, err := os.ReadFile("CHANGELOG.md")
+		if err != nil {
+			return err
+		}
+		section, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(string(content), "# Changelog")), "\n## ")
+		if *notes != "" || !strings.HasPrefix(section, "## ["+(*tag)[1:]+"](") {
+			return fmt.Errorf("expected the approved changelog entry for %s", *tag)
+		}
+		body = []byte(strings.TrimSpace(section))
+	}
 	if *notes != "" {
 		var err error
 		body, err = os.ReadFile(*notes)
@@ -81,7 +93,7 @@ func publish(ctx context.Context, args []string, stderr io.Writer) error {
 		log.result("✓", good, "Ready to publish · no remote changes", start)
 		return log.err
 	}
-	g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN"), Progress: log.item, Title: *title, GenerateNotes: true}
+	g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN"), Progress: log.item, Title: *title, GenerateNotes: !*changelog}
 	var err error
 	if *source {
 		err = g.PublishSource(ctx, m, string(body))

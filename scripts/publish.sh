@@ -4,6 +4,7 @@ set -euo pipefail
 args=(publish --repo "$GITHUB_REPOSITORY" --tag "$TAG" --commit "$COMMIT"
       --config "$CONFIG" --assets "$ASSETS" --notes "$NOTES" --title "$TITLE")
 [[ "$SOURCE_ONLY" == true ]] && args+=(--source-only)
+[[ "$CHANGELOG" == true ]] && args+=(--changelog)
 "$RUNNER_TEMP/conflux-bin/conflux" "${args[@]}"
 if [[ "$PUBLISH" == false ]]; then exit 0; fi
 [[ "$PUBLISH" == true && -n "$GH_TOKEN" ]]

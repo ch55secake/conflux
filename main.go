@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/ch55secake/conflux/internal/observe"
+	"github.com/ch55secake/conflux/internal/release"
 	"github.com/ch55secake/conflux/internal/tui"
 	"github.com/charmbracelet/x/term"
 	"io"
@@ -50,6 +51,27 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	fail := func(e error) int {
 		failure(errOut, e)
 		return 1
+	}
+	if len(args) > 0 && args[0] == "propose" {
+		fs := flag.NewFlagSet("propose", flag.ContinueOnError)
+		fs.SetOutput(errOut)
+		repo := fs.String("repo", os.Getenv("GITHUB_REPOSITORY"), "owner/repository")
+		cargo := fs.Bool("cargo", false, "update the root Cargo package and lockfile")
+		write := fs.Bool("write", false, "write proposed files locally")
+		if err := fs.Parse(args[1:]); err != nil {
+			return fail(err)
+		}
+		if fs.NArg() != 0 {
+			return fail(fmt.Errorf("unexpected arguments"))
+		}
+		p, err := release.Propose(ctx, ".", *repo, *cargo, *write)
+		if err != nil {
+			return fail(err)
+		}
+		if err := json.NewEncoder(out).Encode(p); err != nil {
+			return fail(err)
+		}
+		return 0
 	}
 	if len(args) > 0 && args[0] == "publish" {
 		if e := publish(ctx, args[1:], errOut); e != nil {

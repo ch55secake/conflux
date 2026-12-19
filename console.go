@@ -115,6 +115,7 @@ func help(w io.Writer) error {
 	c.line("\n  %s", c.paint(info, "Ship"))
 	c.line("    init        Set up conflux.toml for this project")
 	c.line("    release     Preview a version or run the release with --apply")
+	c.line("    propose     Plan a release PR from conventional commits")
 	c.line("    recover     Resume a release or repair Homebrew distribution")
 	c.line("    stage       Run one stage from a release manifest")
 	c.line("    package     Package Go, Rust, Swift or OCI artifacts")

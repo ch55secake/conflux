@@ -51,4 +51,7 @@ files={ app="app-{version}.dmg", cli="cli-{version}" }
 	write("dist/cli-1.2.3-rc.1", "changed")
 	check(false)
 	check(false, "--tag", "v1.2.3/invalid", "--source-only")
+	write("CHANGELOG.md", "# Changelog\n\n## [1.2.3](link)\n\n### Features\n\n- first\n")
+	check(false, "--source-only", "--changelog")
+	check(true, "--tag", "v1.2.3", "--source-only", "--changelog")
 }

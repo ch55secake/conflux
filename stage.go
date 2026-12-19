@@ -27,6 +27,9 @@ func stageCommand(ctx context.Context, args []string, stderr io.Writer) int {
 	name := args[0]
 	handler := func(ctx context.Context, m ledger.Manifest) error {
 		src := release.Source{Dir: *dir, Tag: m.Tag, Commit: m.Commit}
+		if e := src.Clean(ctx); e != nil {
+			return e
+		}
 		if name == "prepare" {
 			return src.Prepare(ctx)
 		}
@@ -42,7 +45,11 @@ func stageCommand(ctx context.Context, args []string, stderr io.Writer) int {
 				return fmt.Errorf("publication requires --github")
 			}
 			g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN")}
-			return g.Publish(ctx, m, *assets, release.Notes(m.Tag, nil))
+			notes, e := src.Notes(ctx)
+			if e != nil {
+				return e
+			}
+			return g.Publish(ctx, m, *assets, notes)
 		}
 		if name == "verify" && fs.NArg() == 0 {
 			return m.Check(*assets)

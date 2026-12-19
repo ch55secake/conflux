@@ -1,0 +1,6 @@
+[requirements]
+tools = ["go"]
+
+[[artifacts]]
+command = ["go", "build", "-o", "bin/conflux", "."]
+paths = ["bin/conflux"]

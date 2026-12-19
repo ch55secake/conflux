@@ -60,14 +60,14 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 			pr = "unknown"
 		}
 		_, e = fmt.Fprintf(out, "%s %s %s\nGitHub: %s\nAssets: %d/%d (%s)\nHomebrew: %s %s\nPR: %s\n", c.Repository, s.Tag, s.Commit, r.Publication, len(s.Assets), len(c.Artifacts.Targets)+1, r.Integrity, s.Tap.Tag, r.Distribution, pr)
-		if args[0] == "plan" {
-			fmt.Fprintln(out, "Action:", r.Action)
-			if r.Distribution == "pending_distribution" {
-				fmt.Fprintln(out, c.Homebrew.Formula, "→", s.Tag, "on", c.Homebrew.Branch)
+		if e == nil && args[0] == "plan" {
+			_, e = fmt.Fprintln(out, "Action:", r.Action)
+			if e == nil && r.Distribution == "pending_distribution" {
+				_, e = fmt.Fprintln(out, c.Homebrew.Formula, "→", s.Tag, "on", c.Homebrew.Branch)
 			}
 		}
-		if r.Reason != "" {
-			fmt.Fprintln(out, r.Reason)
+		if e == nil && r.Reason != "" {
+			_, e = fmt.Fprintln(out, r.Reason)
 		}
 	}
 	if e != nil || r.Action == "blocked" {

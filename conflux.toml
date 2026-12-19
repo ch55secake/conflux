@@ -1,0 +1,11 @@
+repository = "ch55secake/conflux"
+
+[artifacts]
+archive = "conflux_{version}_{os}_{arch}.tar.gz"
+checksums = "checksums.txt"
+targets = ["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"]
+
+[release]
+build = ["bash", "scripts/release.sh", "build"]
+package = ["bash", "scripts/release.sh", "package"]
+verify = ["bash", "scripts/release.sh", "verify"]

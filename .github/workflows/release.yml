@@ -1,14 +1,90 @@
 name: Release
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable version without v. Omit only for the legacy Release Please flow.'
+        type: string
+        required: false
+concurrency:
+  group: conflux-release
+  cancel-in-progress: false
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 jobs:
   check:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
+  release:
+    needs: check
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Check release identity
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go build -o bin/conflux .
+          if git show-ref --verify --quiet "refs/tags/v$VERSION"; then
+            test "$(git rev-parse "refs/tags/v$VERSION")" = "$GITHUB_SHA"
+            git update-ref "refs/conflux/releases/v$VERSION" "$GITHUB_SHA" ""
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name' > "$RUNNER_TEMP/published"
+          if grep -Fxq "v$VERSION" "$RUNNER_TEMP/published"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Prepare, package and smoke-test the four archives
+        if: steps.source.outputs.published != 'true'
+        run: bin/conflux release --version "$VERSION" --apply
+      - name: Save verified handoff
+        if: steps.source.outputs.published != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: conflux-v${{ inputs.version }}-${{ github.run_attempt }}
+          path: |
+            release.json
+            dist/
+          if-no-files-found: error
+      - name: Create the immutable tag and publish a verified draft
+        if: steps.source.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" \
+            --jq ".[] | select(.ref == \"refs/tags/v$VERSION\") | .object.sha")
+          if [[ -z "$refs" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA" --silent
+          else
+            test "$refs" = "$GITHUB_SHA"
+          fi
+          bin/conflux stage publish --github
+      - name: Verify the published tag and bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bin/conflux verify --tag "v$VERSION"
   version:
     needs: check
+    if: inputs.version == ''
+    permissions:
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     outputs:
       created: ${{ steps.release.outputs.release_created }}
@@ -33,6 +109,8 @@ jobs:
     needs: version
     if: needs.version.outputs.created == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       BIN: conflux

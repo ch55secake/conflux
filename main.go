@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// Set at link time by the release build.
+var version = "dev"
+
 func main() {
 	if interactive(os.Args[1:], term.IsTerminal(os.Stdin.Fd()), term.IsTerminal(os.Stdout.Fd()), os.Getenv("CI") != "" || os.Getenv("GITHUB_ACTIONS") != "") {
 		if e := tui.Run(os.Getenv("CONFLUX_PROJECTS")); e != nil {
@@ -34,6 +37,12 @@ func main() {
 }
 func interactive(args []string, in, out, ci bool) bool { return len(args) == 0 && in && out && !ci }
 func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
+		if _, err := fmt.Fprintln(out, "conflux", version); err != nil {
+			return 1
+		}
+		return 0
+	}
 	const usage = "usage: conflux init|status|plan|verify|release|recover|stage|package|history|coordinate|rollback [options]"
 	if len(args) > 0 && (args[0] == "help" || args[0] == "--help") {
 		_, _ = fmt.Fprintln(out, usage)

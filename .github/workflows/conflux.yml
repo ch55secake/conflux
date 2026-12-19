@@ -1,0 +1,119 @@
+name: Conflux
+on:
+  workflow_call:
+    inputs:
+      conflux_sha:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      resume_run:
+        type: string
+        default: ''
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      conflux_read:
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: conflux-${{ github.repository }}-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      TAG: ${{ inputs.tag }}
+      TOOL_SHA: ${{ inputs.conflux_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a pinned tool and existing tag at the caller revision
+        run: |
+          [[ "$TOOL_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse --verify "refs/tags/$TAG")" = "$GITHUB_SHA"
+          git update-ref "refs/conflux/releases/$TAG" "$GITHUB_SHA" ""
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ch55secake/conflux
+          ref: ${{ inputs.conflux_sha }}
+          token: ${{ secrets.conflux_read }}
+          path: .conflux-tool
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: .conflux-tool/go.mod
+          cache-dependency-path: .conflux-tool/go.sum
+      - run: go -C .conflux-tool build -o "$RUNNER_TEMP/conflux" .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: inputs.resume_run != ''
+        with:
+          name: conflux-${{ inputs.tag }}
+          run-id: ${{ inputs.resume_run }}
+          github-token: ${{ github.token }}
+      - if: inputs.resume_run == ''
+        run: |
+          test ! -e release.json
+          "$RUNNER_TEMP/conflux" release --version "${TAG#v}" --apply
+      - if: inputs.resume_run != ''
+        run: |
+          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" \
+            '.Commit == $sha and .Repository == $repo' release.json
+          "$RUNNER_TEMP/conflux" recover --tag "$TAG" --apply
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && hashFiles('release.json') != ''
+        with:
+          name: conflux-${{ inputs.tag }}
+          path: |
+            release.json
+            dist/
+          if-no-files-found: error
+          overwrite: true
+  publish:
+    if: inputs.publish
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ch55secake/conflux
+          ref: ${{ inputs.conflux_sha }}
+          token: ${{ secrets.conflux_read }}
+          path: .conflux-tool
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: .conflux-tool/go.mod
+          cache-dependency-path: .conflux-tool/go.sum
+      - run: go -C .conflux-tool build -o "$RUNNER_TEMP/conflux" .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: conflux-${{ inputs.tag }}
+          path: ${{ runner.temp }}/handoff
+      - name: Require matching release identity
+        run: |
+          git update-ref "refs/conflux/releases/$TAG" "$GITHUB_SHA" ""
+          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --arg tag "$TAG" \
+            '.Commit == $sha and .Repository == $repo and .Tag == $tag' "$RUNNER_TEMP/handoff/release.json"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/conflux" stage publish --github \
+            --manifest "$RUNNER_TEMP/handoff/release.json" --assets "$RUNNER_TEMP/handoff/dist"

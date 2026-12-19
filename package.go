@@ -19,11 +19,16 @@ func packageCommand(ctx context.Context, args []string) error {
 	dest := fs.String("dest", "dist", "empty output path")
 	var g backend.Go
 	target := fs.String("target", "", "native OS/architecture")
+	source := fs.String("source", "", "OCI source digest reference")
+	apply := fs.Bool("apply", false, "copy the image")
 	fs.StringVar(&g.Binary, "binary", "", "binary name")
 	fs.StringVar(&g.Main, "main", ".", "main package")
 	fs.StringVar(&g.Prepare, "prepare", "", "make target")
 	if e := fs.Parse(args[1:]); e != nil {
 		return e
+	}
+	if args[0] == "oci" {
+		return backend.Copy(ctx, *source, *dest, *apply)
 	}
 	f, e := os.Open(*path)
 	if e != nil {

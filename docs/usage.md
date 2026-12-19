@@ -66,6 +66,8 @@ Local release actions require a matching Git origin and push permission. The das
 
 ## Release and resume
 
+For a reviewed version bump, run `conflux propose --repo owner/project` in a full checkout. Add `--cargo` for a root Cargo package. See [release pull requests](migration.md#release-pull-requests) to automate the proposal, changelog and publication on GitHub.
+
 Set `[release]` keys `build`, `package` and `verify` to arrays of command arguments. Scripts receive `RELEASE_TAG` and `RELEASE_COMMIT`. The [Conflux contract](../conflux.toml) is a working example.
 
 ```sh

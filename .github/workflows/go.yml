@@ -12,13 +12,17 @@ on:
         type: boolean
         default: false
       tag:
-        description: Version selected by the caller, for example a Release Please draft
+        description: Version selected by the caller, for example a merged Conflux proposal
         type: string
         default: ''
       commit:
         description: Expected release commit when supplying a tag
         type: string
         default: ''
+      changelog:
+        description: Publish the approved Conflux changelog entry
+        type: boolean
+        default: false
     outputs:
       published:
         value: ${{ jobs.publish.outputs.published }}
@@ -41,7 +45,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ch55secake/conflux@7d12a726cfa0ab289ca85f42a611a1c2d4b06ae2
+      - uses: ch55secake/conflux@fab75fd50b5cea19a45b5668a5a88fbba94199f8
         with:
           setup-only: 'true'
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -129,9 +133,10 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: dist
-      - uses: ch55secake/conflux@7d12a726cfa0ab289ca85f42a611a1c2d4b06ae2
+      - uses: ch55secake/conflux@fab75fd50b5cea19a45b5668a5a88fbba94199f8
         with:
           tag: ${{ needs.build.outputs.tag }}
+          changelog: ${{ inputs.changelog }}
           create-tag: 'true'
           publish: 'true'
       - id: done

@@ -17,7 +17,17 @@ Compare the proposed inventory to a known release. A superseded version should r
 * **Helios:** build `build/Helios.app` with the tagged Swift scripts on Apple Silicon. Use `conflux package swift --binary Helios`. Set `CONFLUX_SIGN_IDENTITY` and `CONFLUX_NOTARY_PROFILE` only when using a Developer ID and a Keychain profile. Otherwise use ad-hoc signing.
 * **Izanami:** on each native worker use `conflux package rust --binary izanami --target linux/amd64`, substituting the matching target from the contract. Combine the four output archives in `dist` before `conflux package aggregate`. No tap is required.
 * **Caelum:** retain native macOS and Linux packaging scripts and CI smoke tests. Aggregate the CLI, DMG and both AppImages. When recovering older tags, Conflux reads layout markers at the pinned commit. Let outstanding version-specific tap PRs finish before adopting `automation/caelum` for the formula and cask together.
-* **Tachyon:** preserve the root Go executable, `gh` dependency and release version injection. Use `conflux package go --binary tachyon`. Keep Release Please as the only version authority until the switch. For new repositories, run `tachyon init --go` before adding a reviewed Conflux contract.
+* **Tachyon:** preserve the root Go executable, `gh` dependency and release version injection. Use Conflux release proposals and pass the approved tag to the Go workflow.
+
+## Release pull requests
+
+Run `conflux propose --repo owner/project` from a full checkout with tags. Add `--cargo` for a single root Cargo package. The JSON plan contains `none`, `propose` or `publish` in `action`. `--write` updates the proposed `CHANGELOG.md` and, for Cargo, the manifest and any checked-in lockfile. It never pushes.
+
+Changes since the highest reachable stable `vX.Y.Z` tag determine the next version. `fix`, `perf`, `revert` and `chore(deps)` bump the patch, `feat` bumps the minor, and `!` or a `BREAKING CHANGE:` footer bumps the major (minor before 1.0). Merge messages and CI-only changes do not trigger releases. The first release uses the Cargo package version or `1.0.0`.
+
+Call the [proposal workflow](../.github/workflows/propose.yml) on default-branch pushes after CI with `contents: write` and `pull-requests: write`. Set `cargo: true` for Cargo. Supply `secrets.token` if Actions cannot create PRs or you need automatic PR checks. Retire the old release bot and close its pending proposals before switching.
+
+Conflux maintains one `automation/conflux-release` PR. Only a matching merged proposal returns a nonempty `tag`. Gate packaging on that output, build at the caller's SHA and pass the tag to the publisher with `changelog: 'true'` and `create-tag: 'true'`. The Go workflow takes `changelog: true` as a boolean. If publication fails after tagging, rerun the failed job with its original artifacts rather than starting a new proposal.
 
 ## Cutover and recovery
 

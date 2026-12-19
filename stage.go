@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -18,6 +20,7 @@ func stageCommand(ctx context.Context, args []string, stderr io.Writer) int {
 	path := fs.String("manifest", "release.json", "portable release manifest")
 	assets := fs.String("assets", "dist", "asset directory")
 	dir := fs.String("checkout", ".", "pinned source checkout")
+	github := fs.Bool("github", false, "publish an existing remote tag via a verified draft")
 	if len(args) == 0 || fs.Parse(args[1:]) != nil {
 		return 2
 	}
@@ -35,7 +38,11 @@ func stageCommand(ctx context.Context, args []string, stderr io.Writer) int {
 			return fmt.Errorf("checkout does not match release")
 		}
 		if name == "publish" {
-			return fmt.Errorf("publication backend required")
+			if !*github {
+				return fmt.Errorf("publication requires --github")
+			}
+			g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN")}
+			return g.Publish(ctx, m, *assets, release.Notes(m.Tag, nil))
 		}
 		if name == "verify" && fs.NArg() == 0 {
 			return m.Check(*assets)

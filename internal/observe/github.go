@@ -149,12 +149,14 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 	s.Commit = commit
 	s.TapCommit = base
 	s.Assets = map[string]string{}
+	s.AssetIDs = map[string]int64{}
 	s.Resources = map[string]string{}
 	for _, a := range rel.Assets {
 		if _, dup := s.Assets[a.Name]; dup {
 			return fail(fmt.Errorf("duplicate asset"))
 		}
 		s.Assets[a.Name] = strings.TrimPrefix(a.Digest, "sha256:")
+		s.AssetIDs[a.Name] = a.ID
 		if a.Name == c.Artifacts.Checksums {
 			b, e := g(fmt.Sprintf("%s/releases/assets/%d", repo, a.ID), "application/octet-stream")
 			if e != nil {

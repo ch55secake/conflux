@@ -18,8 +18,8 @@ func main() {
 	os.Exit(code)
 }
 func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
-	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" {
-		_, _ = fmt.Fprintln(errOut, "usage: conflux status|plan|verify [--config conflux.toml] [--tag vX.Y.Z] [--json]")
+	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" && args[0] != "recover" {
+		_, _ = fmt.Fprintln(errOut, "usage: conflux status|plan|verify|recover [--config conflux.toml] [--tag vX.Y.Z] [--json]")
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -27,7 +27,17 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	config := fs.String("config", "conflux.toml", "release contract")
 	tag := fs.String("tag", "", "stable release tag")
 	machine := fs.Bool("json", false, "output JSON")
+	var only string
+	var dry bool
+	if args[0] == "recover" {
+		fs.StringVar(&only, "only", "", "distribution target")
+		fs.BoolVar(&dry, "dry-run", false, "preview changes")
+	}
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+		return 2
+	}
+	if args[0] == "recover" && (!dry || only != "homebrew" || *tag == "") {
+		_, _ = fmt.Fprintln(errOut, "recover requires --tag vX.Y.Z --only homebrew --dry-run")
 		return 2
 	}
 	f, e := os.Open(*config)
@@ -43,6 +53,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	}
 	s := read(c, *tag)
 	r := c.Evaluate(s)
+	var changes map[string]string
+	if dry {
+		r, changes = c.RecoverHomebrew(ctx, s, observe.Stream(ctx, c.Repository), nil, nil)
+	}
 	if args[0] == "verify" {
 		r = c.Verify(s, observe.Stream(ctx, c.Repository))
 	}
@@ -51,7 +65,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 			Repository string
 			Snapshot   observe.Snapshot
 			Report     observe.Report
-		}{c.Repository, s, r})
+			Preview    map[string]string `json:",omitempty"`
+		}{c.Repository, s, r, changes})
 	} else {
 		pr := "none"
 		if s.PR != 0 {
@@ -60,11 +75,14 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 			pr = "unknown"
 		}
 		_, e = fmt.Fprintf(out, "%s %s %s\nGitHub: %s\nAssets: %d/%d (%s)\nHomebrew: %s %s\nPR: %s\n", c.Repository, s.Tag, s.Commit, r.Publication, len(s.Assets), len(c.Artifacts.Targets)+1, r.Integrity, s.Tap.Tag, r.Distribution, pr)
-		if e == nil && args[0] == "plan" {
+		if e == nil && (args[0] == "plan" || dry) {
 			_, e = fmt.Fprintln(out, "Action:", r.Action)
 			if e == nil && r.Distribution == "pending_distribution" {
 				_, e = fmt.Fprintln(out, c.Homebrew.Formula, "→", s.Tag, "on", c.Homebrew.Branch)
 			}
+		}
+		if e == nil && dry {
+			_, e = fmt.Fprintln(out, "Dry run:", changes[c.Homebrew.Formula])
 		}
 		if e == nil && r.Reason != "" {
 			_, e = fmt.Fprintln(out, r.Reason)

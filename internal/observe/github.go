@@ -182,6 +182,9 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 		if e != nil {
 			return Package{}, e
 		}
+		if sha == base {
+			s.FormulaSource = string(b)
+		}
 		return c.parseFormula(b)
 	}
 	s.Tap, e = formula(base)
@@ -194,6 +197,7 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 	}
 	if pr.Number != 0 {
 		s.PR = pr.Number
+		s.ProposalCommit = pr.Head.SHA
 		s.Proposal, e = formula(pr.Head.SHA)
 		if e != nil {
 			return fail(e)

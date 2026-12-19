@@ -11,11 +11,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/ch55secake/conflux/internal/ledger"
 	"github.com/ch55secake/conflux/internal/observe"
 	"github.com/charmbracelet/x/ansi"
 )
 
 type project struct {
+	history    []ledger.Entry
+	diagnostic string
 	path, name string
 	config     observe.Config
 	snap       observe.Snapshot
@@ -27,6 +30,7 @@ type loaded struct {
 	project project
 }
 type model struct {
+	tab, offset             int
 	ctx                     context.Context
 	projects                []project
 	selected, width, height int
@@ -62,6 +66,16 @@ func load(ctx context.Context, path string) project {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		p.snap = observe.GitHub(ctx).Observe(p.config, "")
+		dir := filepath.Dir(path)
+		files, _ := filepath.Glob(filepath.Join(dir, "releases", "*.json"))
+		current := filepath.Join(dir, "release.json")
+		if _, err := os.Stat(current); err == nil {
+			files = append(files, current)
+		}
+		p.history, e = ledger.History(files, ledger.Filter{Repository: p.name})
+		if e != nil {
+			p.diagnostic = e.Error()
+		}
 	}
 	p.report = p.config.Evaluate(p.snap)
 	return p
@@ -86,9 +100,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c", "q":
 			return m, tea.Quit
 		case "up", "k":
+			m.offset = 0
 			m.selected = max(0, m.selected-1)
 		case "down", "j":
+			m.offset = 0
 			m.selected = min(len(m.projects)-1, m.selected+1)
+		case "tab", "right", "l":
+			m.tab = (m.tab + 1) % len(tabs)
+			m.offset = 0
+		case "shift+tab", "left", "h":
+			m.tab = (m.tab + len(tabs) - 1) % len(tabs)
+			m.offset = 0
+		case "pgdown":
+			m.offset += max(1, m.height-9)
+		case "pgup":
+			m.offset = max(0, m.offset-max(1, m.height-9))
+		case "home":
+			m.offset = 0
 		case "r":
 			for _, p := range m.projects {
 				if p.loading {
@@ -109,12 +137,6 @@ var (
 )
 
 func clean(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }
-func (p project) summary() string {
-	if p.loading {
-		return "Refreshing…"
-	}
-	return fmt.Sprintf("GitHub     %s %s\nHomebrew   %s %s\n%s", p.snap.Tag, p.report.Publication, p.snap.Tap.Tag, p.report.Distribution, clean(p.report.Reason))
-}
 func (m *model) View() tea.View {
 	w, h := max(1, m.width), max(1, m.height)
 	height := max(1, h-4)
@@ -127,20 +149,24 @@ func (m *model) View() tea.View {
 	start := max(0, m.selected-height+1)
 	for i := start; i < min(len(m.projects), start+height); i++ {
 		p := m.projects[i]
-		label := "  " + clean(p.name)
+		label := p.marker() + " " + clean(p.name)
 		if i == m.selected {
 			label = selected.Width(left).Render(ansi.Truncate("› "+clean(p.name), left, "…"))
 		}
 		rows = append(rows, ansi.Truncate(label, left, "…"))
 	}
 	p := m.projects[m.selected]
-	detail := accent.Render(clean(p.name)) + "\n\n" + p.summary()
+	detailWidth := w
+	if wide {
+		detailWidth = w - left - 3
+	}
+	detail := m.detail(p, detailWidth, height)
 	body := detail
 	if wide {
 		body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(left).Render(strings.Join(rows, "\n")), "   ", lipgloss.NewStyle().Width(w-left-3).Render(detail))
 	}
 	header := brand.Render(" CONFLUX") + "  " + muted.Render(fmt.Sprintf("Releases   %d / %d", m.selected+1, len(m.projects)))
-	footer := muted.Render(" ↑↓ / jk select   r refresh   q quit")
+	footer := muted.Render(" ↑↓ repo   tab view   pgup/dn scroll   r refresh   q quit")
 	frame := ansi.Truncate(header, w, "") + "\n\n" + lipgloss.NewStyle().Width(w).Height(height).MaxHeight(height).Render(body) + "\n\n" + ansi.Truncate(footer, w, "")
 	view := tea.NewView(lipgloss.NewStyle().MaxHeight(h).MaxWidth(w).Render(frame))
 	view.AltScreen = true

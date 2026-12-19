@@ -35,3 +35,15 @@ func TestPortable(t *testing.T) {
 		}
 	}
 }
+func TestHistory(t *testing.T) {
+	path := t.TempDir() + "/release.json"
+	at := time.Unix(100, 0)
+	m := Manifest{Schema: 1, Repository: "a/b", Tag: "v1.0.0", Commit: strings.Repeat("a", 40), Builder: "local", Channel: "stable", Events: []Event{{"build", "ok", "", at}, {"verify", "running", "", at}, {"verify", "failed", "checksum", at.Add(time.Minute)}}}
+	if e := m.Save(path); e != nil {
+		t.Fatal(e)
+	}
+	rows, e := History([]string{path}, Filter{Stage: "verify"})
+	if e != nil || len(rows) != 2 || rows[0].Duration != time.Minute || rows[0].Detail != "checksum" {
+		t.Fatal(rows, e)
+	}
+}

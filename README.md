@@ -2,6 +2,8 @@
 
 Inspect releases and plan Homebrew reconciliation without a server. Requires Go 1.26 and `gh` with read access to the source and tap.
 
+See the [migration cookbook](docs/migration.md) for Nova, Helios, Izanami, Caelum and Tachyon.
+
 ```sh
 go build -o bin/conflux .
 ./bin/conflux status --config examples/nova/conflux.toml

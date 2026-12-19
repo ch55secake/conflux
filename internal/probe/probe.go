@@ -32,7 +32,7 @@ func (p Plan) run(ctx context.Context, current, previous, arch, version, mode st
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	run := func(argv []string, asset, want string) error {
 		if len(argv) == 0 {
 			return fmt.Errorf("missing probe command")

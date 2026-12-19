@@ -65,7 +65,7 @@ func (m Manifest) Save(path string) error {
 	if e != nil {
 		return e
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	if e = json.NewEncoder(f).Encode(m); e == nil {
 		e = f.Sync()
 	}
@@ -104,7 +104,9 @@ func (m Manifest) Check(dir string) error {
 		}
 		h := sha256.New()
 		_, e = io.Copy(h, f)
-		f.Close()
+		if closeErr := f.Close(); e == nil {
+			e = closeErr
+		}
 		if e != nil {
 			return e
 		}

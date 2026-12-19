@@ -72,6 +72,9 @@ func (p Pipeline) Run(ctx context.Context, stage string) error {
 				return e
 			}
 			e = step(ctx, m)
+			if e == nil && stage == "package" && len(m.Assets) == 0 {
+				m.Assets, e = inventory(p.Assets, m.Expected)
+			}
 			if e == nil && (stage == "package" || stage == "verify") {
 				e = m.Check(p.Assets)
 			}

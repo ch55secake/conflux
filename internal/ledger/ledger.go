@@ -19,6 +19,7 @@ type Event struct {
 	At                   time.Time
 }
 type Manifest struct {
+	Expected                                  []string `json:",omitempty"`
 	Schema                                    int
 	Repository, Tag, Commit, Channel, Builder string
 	Assets                                    map[string]string

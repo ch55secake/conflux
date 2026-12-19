@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"github.com/ch55secake/conflux/internal/ledger"
+	"github.com/ch55secake/conflux/internal/observe"
+	"github.com/ch55secake/conflux/internal/release"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+)
+
+func onlyHomebrew(args []string) bool {
+	return slices.Contains(args, "--only") || slices.Contains(args, "--only=homebrew")
+}
+func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) error {
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	config := fs.String("config", "conflux.toml", "release configuration")
+	path := fs.String("manifest", "release.json", "one manifest per release")
+	assets := fs.String("assets", "dist", "asset directory")
+	latest := fs.String("latest", "", "last stable version without v")
+	explicit := fs.String("version", "", "explicit higher version")
+	tag := fs.String("tag", "", "existing recovery tag")
+	apply := fs.Bool("apply", false, "run local stages")
+	github := fs.Bool("github", false, "include GitHub publication")
+	if e := fs.Parse(args[1:]); e != nil {
+		return e
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments")
+	}
+	recovery := args[0] == "recover"
+	if recovery && (*tag == "" || *latest != "" || *explicit != "") || !recovery && *tag != "" {
+		return fmt.Errorf("recover requires only an existing tag and manifest")
+	}
+	f, e := os.Open(*config)
+	if e != nil {
+		return e
+	}
+	c, e := observe.Load(f)
+	_ = f.Close()
+	if e != nil {
+		return e
+	}
+	m, e := ledger.Read(*path)
+	create := errors.Is(e, os.ErrNotExist) && !recovery
+	if create {
+		v, e := release.Next(*latest, *explicit, "")
+		if e != nil {
+			return e
+		}
+		b, e := exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output()
+		if e != nil {
+			return e
+		}
+		m = ledger.Manifest{Schema: ledger.Schema, Repository: c.Repository, Tag: "v" + v, Commit: strings.TrimSpace(string(b)), Channel: "stable", Builder: "local"}
+		m.Expected = append(slices.Sorted(maps.Keys(c.Names(m.Tag))), c.Artifacts.Checksums)
+	} else if e != nil {
+		return e
+	}
+	if m.Repository != c.Repository || recovery && m.Tag != *tag || *explicit != "" && "v"+*explicit != m.Tag {
+		return fmt.Errorf("manifest identity mismatch")
+	}
+	if recovery {
+		if e := (release.Source{Dir: ".", Commit: m.Commit, Tag: m.Tag}).Check(ctx); e != nil {
+			return e
+		}
+	}
+	if _, e = fmt.Fprintf(out, "%s %s %s\n", m.Repository, m.Tag, m.Commit); e != nil {
+		return e
+	}
+	if !*apply {
+		return nil
+	}
+	if len(c.Release.Build) == 0 || len(c.Release.Package) == 0 || len(c.Release.Verify) == 0 {
+		return fmt.Errorf("set release.build, package and verify argv")
+	}
+	if create {
+		if e = os.Mkdir(*path+".lock", 0700); e != nil {
+			return e
+		}
+		if _, e = os.Stat(*path); errors.Is(e, os.ErrNotExist) {
+			e = m.Save(*path)
+		} else {
+			e = fmt.Errorf("manifest changed")
+		}
+		_ = os.Remove(*path + ".lock")
+		if e != nil {
+			return e
+		}
+	}
+	steps := []string{"prepare", "build", "package", "verify"}
+	if *github {
+		steps = append(steps, "publish")
+	}
+	scripts := map[string][]string{"build": c.Release.Build, "package": c.Release.Package, "verify": c.Release.Verify}
+	for _, name := range steps {
+		argv := []string{name, "--manifest", *path, "--assets", *assets}
+		if *github {
+			argv = append(argv, "--github")
+		}
+		argv = append(argv, "--")
+		if stageCommand(ctx, append(argv, scripts[name]...), errOut) != 0 {
+			return fmt.Errorf("%s stopped at %s", m.Tag, name)
+		}
+	}
+	return nil
+}

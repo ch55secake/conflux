@@ -50,3 +50,51 @@ func TestResume(t *testing.T) {
 		t.Fatal("changed asset reused")
 	}
 }
+
+func TestAllBoundaries(t *testing.T) {
+	for _, boundary := range stages {
+		t.Run(boundary, func(t *testing.T) {
+			p := Pipeline{t.TempDir() + "/release.json", t.TempDir(), map[string]Step{}}
+			m := ledger.Manifest{Schema: 1, Repository: "a/b", Tag: "v2.0.0", Commit: strings.Repeat("a", 40), Builder: "fixture", Channel: "stable", Assets: map[string]string{"app": fmt.Sprintf("%x", sha256.Sum256(nil))}}
+			if e := m.Save(p.Path); e != nil {
+				t.Fatal(e)
+			}
+			if e := os.WriteFile(p.Assets+"/app", nil, 0600); e != nil {
+				t.Fatal(e)
+			}
+			calls := map[string]int{}
+			for _, name := range stages {
+				p.Steps[name] = func(_ context.Context, got ledger.Manifest) error {
+					if got.Tag != m.Tag || got.Commit != m.Commit {
+						t.Fatal("identity changed")
+					}
+					calls[name]++
+					if name == boundary && calls[name] == 1 {
+						return fmt.Errorf("interrupted")
+					}
+					return nil
+				}
+			}
+			for attempt := range 2 {
+				for _, name := range stages {
+					e := p.Run(t.Context(), name)
+					if attempt == 0 && name == boundary && e != nil {
+						break
+					}
+					if e != nil {
+						t.Fatal(e)
+					}
+				}
+			}
+			for _, name := range stages {
+				want := 1
+				if name == boundary {
+					want++
+				}
+				if calls[name] != want {
+					t.Fatal(calls)
+				}
+			}
+		})
+	}
+}

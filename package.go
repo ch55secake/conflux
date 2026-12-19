@@ -41,6 +41,8 @@ func packageCommand(ctx context.Context, args []string) error {
 	}
 	tag := os.Getenv("RELEASE_TAG")
 	switch args[0] {
+	case "swift":
+		return backend.Swift(ctx, g.Binary, tag, *dest, run)
 	case "go":
 		return g.Package(ctx, c, tag, *dest, run)
 	default:

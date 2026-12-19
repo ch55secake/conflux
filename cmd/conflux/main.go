@@ -32,13 +32,13 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	}
 	f, e := os.Open(*config)
 	if e != nil {
-		fmt.Fprintln(errOut, e)
+		_, _ = fmt.Fprintln(errOut, e)
 		return 2
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	c, e := observe.Load(f)
 	if e != nil {
-		fmt.Fprintln(errOut, e)
+		_, _ = fmt.Fprintln(errOut, e)
 		return 2
 	}
 	s := read(c, *tag)

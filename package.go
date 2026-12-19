@@ -18,6 +18,7 @@ func packageCommand(ctx context.Context, args []string) error {
 	path := fs.String("config", "conflux.toml", "configuration")
 	dest := fs.String("dest", "dist", "empty output path")
 	var g backend.Go
+	target := fs.String("target", "", "native OS/architecture")
 	fs.StringVar(&g.Binary, "binary", "", "binary name")
 	fs.StringVar(&g.Main, "main", ".", "main package")
 	fs.StringVar(&g.Prepare, "prepare", "", "make target")
@@ -41,6 +42,10 @@ func packageCommand(ctx context.Context, args []string) error {
 	}
 	tag := os.Getenv("RELEASE_TAG")
 	switch args[0] {
+	case "rust":
+		return backend.Rust(ctx, c, tag, *dest, g.Binary, *target, run)
+	case "aggregate":
+		return backend.Aggregate(c, tag, *dest)
 	case "swift":
 		return backend.Swift(ctx, g.Binary, tag, *dest, run)
 	case "go":

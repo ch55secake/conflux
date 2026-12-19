@@ -70,6 +70,10 @@ func (p Pipeline) Run(ctx context.Context, stage string) error {
 	for _, event := range m.Events {
 		done[event.Stage] = event.State == "ok"
 	}
+	if done["promotion"] && len(m.Assets) > 0 {
+		done["build"] = true
+		done["package"] = true
+	}
 	if done["package"] {
 		if e = m.Check(p.Assets); e != nil {
 			return e

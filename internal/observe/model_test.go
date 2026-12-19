@@ -12,7 +12,11 @@ func fixture(t *testing.T) (Config, Snapshot) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer f.Close()
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	c, e := Load(f)
 	if e != nil {
 		t.Fatal(e)

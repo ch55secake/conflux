@@ -13,7 +13,7 @@ Compare the proposed inventory to a known release. A superseded version should r
 
 ## Matching the existing packages
 
-* **Nova:** keep `make workers`, `./cmd/nova`, disabled CGO and `main.version`. In the package stage use `conflux package go --binary nova --main ./cmd/nova --prepare workers`. Compare the four GoReleaser archives and tagged Boat resource. Keep the tap's installation tests and its existing rolling branch.
+* **Nova:** see the [Nova migration PR](https://github.com/ch55secake/nova/pull/68) for a complete Go example. Run `make workers` in the build stage, then `conflux package go --binary nova --main ./cmd/nova` with GoReleaser on `PATH`. This disables CGO and sets `main.version`. Compare the four archives and tagged Boat resource. Keep the tap's installation tests and its existing rolling branch.
 * **Helios:** build `build/Helios.app` with the tagged Swift scripts on Apple Silicon. Use `conflux package swift --binary Helios`. Set `CONFLUX_SIGN_IDENTITY` and `CONFLUX_NOTARY_PROFILE` only when using a Developer ID and a Keychain profile. Otherwise use ad-hoc signing.
 * **Izanami:** on each native worker use `conflux package rust --binary izanami --target linux/amd64`, substituting the matching target from the contract. Combine the four output archives in `dist` before `conflux package aggregate`. No tap is required.
 * **Caelum:** retain native macOS and Linux packaging scripts and CI smoke tests. Aggregate the CLI, DMG and both AppImages. When recovering older tags, Conflux reads layout markers at the pinned commit. Let outstanding version-specific tap PRs finish before adopting `automation/caelum` for the formula and cask together.

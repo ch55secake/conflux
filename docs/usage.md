@@ -1,0 +1,85 @@
+# Using Conflux
+
+## Installation
+
+The [latest release](https://github.com/ch55secake/conflux/releases/latest) includes four archives: `darwin` for macOS or `linux`, each for `amd64` (Intel or AMD) and `arm64` (including Apple Silicon).
+
+With the [GitHub CLI](https://cli.github.com/) installed and authenticated, download and verify the archive for your machine:
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  cd "$work"
+  os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  case "$(uname -m)" in
+    arm64|aarch64) arch=arm64 ;;
+    x86_64) arch=amd64 ;;
+    *) echo "Unsupported architecture" >&2; exit 1 ;;
+  esac
+  gh release download -R ch55secake/conflux \
+    -p "conflux_*_${os}_${arch}.tar.gz" -p checksums.txt
+  shasum -a 256 conflux_*.tar.gz > actual
+  grep -Fx -f actual checksums.txt
+  mkdir -p "$HOME/.local/bin"
+  tar -xzf ./*.tar.gz -C "$HOME/.local/bin" conflux
+)
+export PATH="$HOME/.local/bin:$PATH"
+conflux --version
+```
+
+Add the `export` line to your shell profile if `~/.local/bin` isn’t already on `PATH`.
+
+To build from source with Go 1.26.5 or newer, run `go build -o bin/conflux .` at the repository root. Use `gh auth status` to check access to the source and tap.
+
+## Inspect and plan
+
+Commands use `conflux.toml` in the working directory unless you pass `--config`. With no `--tag`, the reader selects GitHub’s latest stable release. Use an explicit tag to investigate an earlier release.
+
+```sh
+conflux status
+conflux plan --tag v1.0.29 --json
+conflux verify --tag v1.0.29
+conflux history --stage verify --json releases/*.json
+```
+
+`consistent` means the checksum file agrees with the expected asset inventory and GitHub digests. `verified` means the downloaded bytes also match. `status`, `plan` and `verify` exit with 1 for blocked decisions or output failures and 2 for invocation or configuration errors.
+
+## Terminal controls
+
+`CONFLUX_PROJECTS` accepts a colon-separated list of directories or configuration paths on macOS and Linux. History reads `release.json` and `releases/*.json` beside each config.
+
+| Keys | Action |
+| --- | --- |
+| ↑/↓ or j/k | Select a repository |
+| Tab / Shift+Tab | Cycle through views |
+| Page Up / Page Down | Scroll the current view |
+| r / q | Refresh / quit |
+| v / b | Verify remote bytes / preview Homebrew recovery |
+| L / R | Prepare a local patch release / resume local stages |
+| y / Esc | Confirm / cancel |
+
+Local release actions require a matching Git origin and push permission. The dashboard records operations under `conflux/actions.jsonl` in the user configuration directory. Publication is an explicit CLI or workflow operation.
+
+## Release and resume
+
+Set `[release]` keys `build`, `package` and `verify` to arrays of command arguments. Scripts receive `RELEASE_TAG` and `RELEASE_COMMIT`. The [Conflux contract](../conflux.toml) is a working example.
+
+```sh
+conflux release                         # Preview the next version
+conflux release --apply                 # Create a local tag and run through verification
+conflux recover --tag v1.0.1 --apply    # Resume that tag from release.json
+```
+
+Keep one manifest per version. Use `--manifest` to select its path and `--assets` for the output directory (default `dist`). Keep the manifest outside the asset directory. Add `--github` for publication with `GH_TOKEN` and a remote lightweight tag at the pinned commit.
+
+For a schema-1 manifest with known output hashes, run individual stages in a disposable checkout: `conflux stage prepare`, `conflux stage build -- make build`, `conflux stage package -- make package`, then `conflux stage verify`. Preparation creates a local tag and recovery ref.
+
+### Version and execution settings
+
+- The default patch policy uses the highest stable Git tag reachable from `HEAD`. `--latest` supplies a floor in a shallow checkout. For Cargo, set `cargo.members = ["cli", "core"]` at the top level. Preview the workspace and lockfile edits and commit them before releasing. A deliberately higher workspace version takes precedence.
+- `release.executor` selects `local` (default), `nova`, or `actions` inside a GitHub Actions job. Configure Nova artifact retrieval for commands whose output is needed later. Retries use the recorded executor.
+- To batch tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` under `[homebrew]`. Plans wait until the quiet period ends or the oldest pending stable release reaches the cap.
+
+For distribution-only repairs, follow [cutover and recovery](migration.md#cutover-and-recovery). Use the published tag, even if a tap dispatch failed.

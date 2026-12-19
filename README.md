@@ -1,36 +1,77 @@
 # Conflux
 
-Inspect releases and plan Homebrew reconciliation without a server. Requires Go 1.26 and `gh` with read access to the source and tap.
+**Find out what shipped, what’s still pending, and what to do next.**
 
-See the [migration cookbook](docs/migration.md) for Nova, Helios, Izanami, Caelum and Tachyon.
+Conflux is a CLI and terminal dashboard for publishing GitHub releases and tracking them through Homebrew. Compare what you shipped with what users can install, verify the downloads, and fix a stalled tap update without rebuilding or bumping the version.
 
-Conflux publishes a [GitHub release](https://github.com/ch55secake/conflux/releases) after CI passes on `main`. Download the archive for your OS and architecture, check its SHA-256 against `checksums.txt`, then run `conflux --version`. The first version is `1.0.0`; subsequent releases increment the patch version. Re-running a tagged release reuses its version and verifies existing published bytes.
+[Download Conflux](https://github.com/ch55secake/conflux/releases/latest) · [Try the examples](examples) · [Migrate a project](docs/migration.md) · [CLI guide](docs/usage.md)
 
-Run `conflux` in an interactive terminal for the dashboard. Set `CONFLUX_PROJECTS` to a path list of checkout directories or config files, e.g. `CONFLUX_PROJECTS=examples/nova:examples/caelum conflux`. Use ↑/↓ or j/k to select, r to refresh and q to quit. Explicit commands, pipes and CI skip the dashboard.
+## Did the release reach Homebrew?
 
-Tab cycles through overview, stages, assets, history and diagnostics. Page Up/Down scrolls. Local history reads `release.json` and `releases/*.json` beside each configuration.
+Here’s a real release where GitHub was ahead of the tap:
 
-Press v to verify release bytes, b to preview Homebrew recovery, L to prepare a local patch release or R to resume local stages. Review the repository, commit, tag and scope; press y to confirm or Esc to cancel. Local release actions require a matching origin and push permission. The dashboard records operations in the user configuration directory under `conflux/actions.jsonl`. Publication remains an explicit CLI operation.
-
-```sh
-go build -o bin/conflux .
-./bin/conflux status --config examples/nova/conflux.toml
-./bin/conflux verify --config examples/nova/conflux.toml
-./bin/conflux plan --config examples/nova/conflux.toml --tag v1.0.29 --json
-./bin/conflux recover --config examples/nova/conflux.toml --tag v1.0.29 --only homebrew --dry-run
+```console
+$ conflux plan --config examples/caelum/conflux.toml
+caelurium/caelum v0.1.317 ea27778af401ef37d63a832b5d54dc3dc979d2ba
+GitHub: published
+Assets: 5/5 (consistent)
+Homebrew: v0.1.310 pending_distribution
+PR: #317 v0.1.317
+Action: wait
 ```
 
-All commands read fresh GitHub evidence. `consistent` compares the manifest with GitHub digests; `verify` also streams and hashes every pinned release asset. The initial formula reader targets Nova's literal URLs and rolling branch. Exit 1 means blocked or output failure; exit 2 indicates invocation or configuration errors.
+**Why wait?** [PR #317](https://github.com/ch55secake/homebrew-tap/pull/317) already contained the matching CLI formula and desktop cask. The release was ready. Only the tap PR needed review and merge.
 
-Omit `--config` to use `conflux.toml` in the working directory.
-Run `conflux init --dry-run` to discover a starter contract. Remove `--dry-run` to create it. `conflux history --stage verify --json releases/*.json` reads local records newest first.
+| What Conflux finds | What to do |
+| --- | --- |
+| The tap matches the release, including checksums | Nothing. Distribution is current. |
+| Homebrew is behind and no PR exists | Preview a tap update using the published files. |
+| A newer version has shipped | Leave the older release alone. |
+| An archive is missing or a digest disagrees | Stop and inspect the release before distributing it. |
+| GitHub is unavailable or the evidence changed mid-check | Refresh. Missing information is reported as unknown. |
 
-For batched tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` under `[homebrew]`. Plans wait until the quiet period ends or the oldest pending stable release reaches the cap.
+## Try it in a minute
 
-`release.executor` selects `local` (default), `nova`, or `actions` inside a GitHub Actions job. Configure Nova artifact retrieval for each command that produces files needed by later stages. A retry uses the recorded executor.
+Sign in with the [GitHub CLI](https://cli.github.com/) using `gh auth login`, then [install Conflux for macOS or Linux](docs/usage.md#installation).
 
-The default patch policy uses the highest reachable stable Git tag. `--latest` supplies a floor for shallow checkouts. For Cargo workspaces set `cargo.members = ["cli", "core"]` at the top level. Preview proposed workspace and lockfile edits, commit them, then release from the clean source. A deliberately higher workspace version takes precedence over the patch policy.
+Try Nova’s live release using the example configuration:
 
-For a prepared schema-1 manifest with known output hashes, run `conflux stage prepare --manifest release.json` in a disposable checkout. This creates a local tag and recovery ref. Then use `conflux stage build -- make build`, `conflux stage package -- make package` and `conflux stage verify`. Scripts receive `RELEASE_TAG` and `RELEASE_COMMIT`; `--assets` defaults to `dist`. Keep the manifest outside that directory.
+```sh
+gh repo clone ch55secake/conflux
+cd conflux
+conflux status --config examples/nova/conflux.toml
+conflux plan --config examples/nova/conflux.toml --tag v1.0.29
+conflux verify --config examples/nova/conflux.toml
+```
 
-Set `[release]` keys `build`, `package` and `verify` to command arrays. `conflux release --latest 1.0.3` previews the patch version. Add `--apply` to run local stages. Use one `--manifest` path per version; `conflux recover --tag v1.0.4 --apply` resumes from that record. Add `--github` only for publication with `GH_TOKEN` and an existing remote lightweight tag at the pinned commit.
+The three Conflux commands are read-only. `status` compares GitHub’s digests with the checksum file and the tap. `plan` recommends a next step for the selected version. `verify` downloads every release asset and hashes the bytes.
+
+## Watch several projects from one terminal
+
+```sh
+CONFLUX_PROJECTS=examples/nova:examples/helios:examples/caelum conflux
+```
+
+Use **↑/↓** to switch projects and **Tab** to inspect stages, assets, history and diagnostics. Press **r** to refresh, **v** to verify, **b** to preview Homebrew recovery, or **q** to quit.
+
+The dashboard runs locally. Bare `conflux` opens it in an interactive terminal. Scripts and CI can use `conflux status --json` or `conflux plan --json` directly.
+
+## Bring your own project
+
+Start alongside your current release workflow. In a Go, Rust or Swift project, check the suggested archive names and targets before saving the configuration:
+
+```sh
+conflux init --dry-run   # Inspect the suggested configuration
+conflux init             # Create conflux.toml without overwriting an existing file
+conflux plan             # Compare the contract with the latest stable release
+```
+
+When you’re ready to [publish with Conflux](docs/usage.md#release-and-resume), add your build, package and verification commands to `conflux.toml`. Conflux records each stage, checks the uploaded draft and publishes only after the files match. A retry can resume from the saved manifest.
+
+**Already published?** If you’ve configured Homebrew, substitute your own tag to preview a repair:
+
+```sh
+conflux recover --tag v1.0.29 --only homebrew --dry-run
+```
+
+See the [migration cookbook](docs/migration.md) for [Nova](examples/nova/conflux.toml), [Helios](examples/helios/conflux.toml), [Izanami](examples/izanami/conflux.toml), [Caelum](examples/caelum/conflux.toml) and [Tachyon](examples/tachyon/conflux.toml).

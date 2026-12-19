@@ -1,0 +1,28 @@
+name: Native release rehearsal
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - publish.go
+      - scripts/publish.sh
+      - internal/release/**
+      - .github/workflows/handoff.yml
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare a native handoff fixture
+        run: |
+          mkdir dist
+          for target in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
+            echo "$target" > "dist/conflux_1.2.3_${target}.tar.gz"
+          done
+      - uses: ./
+        with:
+          tag: v1.2.3
+      - run: cd dist && sha256sum -c checksums.txt

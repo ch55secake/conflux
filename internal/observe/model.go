@@ -13,7 +13,10 @@ import (
 )
 
 type Config struct {
-	Release    struct{ Build, Package, Verify []string }
+	Release struct {
+		Build, Package, Verify []string
+		Executor               string
+	}
 	Repository string
 	Artifacts  struct {
 		Archive, Checksums string

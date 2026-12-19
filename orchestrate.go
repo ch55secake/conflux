@@ -62,6 +62,9 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 		}
 		m = ledger.Manifest{Schema: ledger.Schema, Repository: c.Repository, Tag: "v" + v, Commit: strings.TrimSpace(string(b)), Channel: "stable", Builder: "local"}
 		m.Expected = append(slices.Sorted(maps.Keys(c.Names(m.Tag))), c.Artifacts.Checksums)
+		if c.Release.Executor != "" {
+			m.Builder = c.Release.Executor
+		}
 	} else if e != nil {
 		return e
 	}

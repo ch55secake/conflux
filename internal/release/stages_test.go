@@ -50,6 +50,25 @@ func TestResume(t *testing.T) {
 		t.Fatal("changed asset reused")
 	}
 }
+func TestRouting(t *testing.T) {
+	m := ledger.Manifest{Tag: "v1.0.0", Commit: "abc", Builder: "nova"}
+	argv := []string{"make", "my target"}
+	args, e := route(m, argv, false)
+	if e != nil || args[0] != "nova" || args[len(args)-1] != "my target" {
+		t.Fatal(args, e)
+	}
+	m.Builder = "actions"
+	if _, e = route(m, argv, false); e == nil {
+		t.Fatal("silent fallback")
+	}
+	if _, e = route(m, argv, true); e != nil {
+		t.Fatal(e)
+	}
+	m.Builder = "unknown"
+	if _, e = route(m, argv, true); e == nil {
+		t.Fatal("fallback")
+	}
+}
 
 func TestAllBoundaries(t *testing.T) {
 	for _, boundary := range stages {

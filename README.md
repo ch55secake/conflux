@@ -17,6 +17,8 @@ Run `conflux init --dry-run` to discover a starter contract. Remove `--dry-run` 
 
 For batched tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` under `[homebrew]`. Plans wait until the quiet period ends or the oldest pending stable release reaches the cap.
 
+`release.executor` selects `local` (default), `nova`, or `actions` inside a GitHub Actions job. Configure Nova artifact retrieval for each command that produces files needed by later stages. A retry uses the recorded executor.
+
 For a prepared schema-1 manifest with known output hashes, run `conflux stage prepare --manifest release.json` in a disposable checkout. This creates a local tag and recovery ref. Then use `conflux stage build -- make build`, `conflux stage package -- make package` and `conflux stage verify`. Scripts receive `RELEASE_TAG` and `RELEASE_COMMIT`; `--assets` defaults to `dist`. Keep the manifest outside that directory.
 
 Set `[release]` keys `build`, `package` and `verify` to command arrays. `conflux release --latest 1.0.3` previews the patch version. Add `--apply` to run local stages. Use one `--manifest` path per version; `conflux recover --tag v1.0.4 --apply` resumes from that record. Add `--github` only for publication with `GH_TOKEN` and an existing remote lightweight tag at the pinned commit.

@@ -25,12 +25,32 @@ func Script(dir string, argv []string) Step {
 		if len(argv) == 0 {
 			return fmt.Errorf("missing command")
 		}
-		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		args, e := route(m, argv, os.Getenv("GITHUB_ACTIONS") == "true")
+		if e != nil {
+			return e
+		}
+		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "RELEASE_TAG="+m.Tag, "RELEASE_COMMIT="+m.Commit)
 		cmd.Stdout = os.Stderr
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
+	}
+}
+
+func route(m ledger.Manifest, argv []string, actions bool) ([]string, error) {
+	switch m.Builder {
+	case "local":
+		return argv, nil
+	case "actions":
+		if !actions {
+			return nil, fmt.Errorf("executor requires a GitHub Actions runner")
+		}
+		return argv, nil
+	case "nova":
+		return append([]string{"nova", "run", "--", "env", "RELEASE_TAG=" + m.Tag, "RELEASE_COMMIT=" + m.Commit}, argv...), nil
+	default:
+		return nil, fmt.Errorf("unsupported executor %q", m.Builder)
 	}
 }
 

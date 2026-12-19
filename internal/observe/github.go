@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Reader func(path, accept string) ([]byte, error)
@@ -35,7 +36,8 @@ type asset struct {
 	ID           int64
 }
 type release struct {
-	Tag               string `json:"tag_name"`
+	PublishedAt       time.Time `json:"published_at"`
+	Tag               string    `json:"tag_name"`
 	Draft, Prerelease bool
 	Assets            []asset
 	ID                int64
@@ -197,6 +199,24 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 			return fail(e)
 		}
 	}
+	s.PublishedAt = rel.PublishedAt
+	s.FirstPending = s.PublishedAt
+	if c.Homebrew.QuietPeriod != "" && compare(s.Tap.Tag, s.Tag) < 0 {
+		for page := 1; ; page++ {
+			var releases []release
+			if e := g.read(fmt.Sprintf("%s/releases?per_page=100&page=%d", repo, page), &releases); e != nil {
+				return fail(e)
+			}
+			for _, item := range releases {
+				if !item.Draft && !item.Prerelease && stable.MatchString(item.Tag) && compare(item.Tag, s.Tap.Tag) > 0 && compare(item.Tag, s.Tag) <= 0 && item.PublishedAt.Before(s.FirstPending) {
+					s.FirstPending = item.PublishedAt
+				}
+			}
+			if len(releases) < 100 {
+				break
+			}
+		}
+	}
 	a, b, e := refs()
 	if e != nil {
 		return fail(e)
@@ -211,5 +231,6 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 	}
 	s.Stale = a != commit || b != base || current != pr || now.Tag != latest.Tag || now.ID != latest.ID
 	s.Problem = ""
+	s.Observed = time.Now().UTC()
 	return s
 }

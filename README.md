@@ -12,3 +12,5 @@ go build -o bin/conflux .
 All commands read fresh GitHub evidence. `consistent` compares the manifest with GitHub digests; `verify` also streams and hashes every pinned release asset. The initial formula reader targets Nova's literal URLs and rolling branch. Exit 1 means blocked or output failure; exit 2 indicates invocation or configuration errors.
 
 Omit `--config` to use `conflux.toml` in the working directory.
+
+For batched tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` under `[homebrew]`. Plans wait until the quiet period ends or the oldest pending stable release reaches the cap.

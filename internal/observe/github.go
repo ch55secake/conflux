@@ -64,7 +64,8 @@ func (g Reader) pulls(c Config) (pull, error) {
 			return found, e
 		}
 		for _, p := range ps {
-			if p.Head.Ref != c.Homebrew.Branch {
+			legacy := c.Artifacts.Layout == "caelum" && strings.HasPrefix(p.Head.Ref, c.Homebrew.Branch+"-v")
+			if p.Head.Ref != c.Homebrew.Branch && !legacy {
 				continue
 			}
 			if found.Number != 0 || p.Head.Repo.Full != c.Homebrew.Tap || p.Head.SHA == "" {
@@ -92,6 +93,9 @@ func (c Config) parseFormula(b []byte) (Package, error) {
 		urls[m[1]] = m[2]
 	}
 	for n, t := range c.Names(p.Tag) {
+		if c.Homebrew.Cask != "" && t != "cli" {
+			continue
+		}
 		p.Pins[t] = urls[root+p.Tag+"/"+n]
 	}
 	for _, r := range c.Homebrew.Resources {
@@ -155,6 +159,12 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 		return s
 	}
 	s.Commit = commit
+	if c.Artifacts.Layout != "" {
+		s.Layout, e = g.layout(c, commit, s.Tag)
+		if e != nil {
+			return fail(e)
+		}
+	}
 	s.TapCommit = base
 	s.Assets = map[string]string{}
 	s.AssetIDs = map[string]int64{}
@@ -184,14 +194,31 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 		s.Resources[r.Name] = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
 	formula := func(sha string) (Package, error) {
-		b, e := g(tap+"/contents/"+c.Homebrew.Formula+"?ref="+sha, raw)
-		if e != nil {
-			return Package{}, e
+		var p Package
+		if c.Homebrew.Formula != "" {
+			b, e := g(tap+"/contents/"+c.Homebrew.Formula+"?ref="+sha, raw)
+			if e != nil {
+				return Package{}, e
+			}
+			if sha == base {
+				s.FormulaSource = string(b)
+			}
+			p, e = c.parseFormula(b)
+			if e != nil {
+				return Package{}, e
+			}
 		}
-		if sha == base {
-			s.FormulaSource = string(b)
+		if c.Homebrew.Cask != "" {
+			b, e := g(tap+"/contents/"+c.Homebrew.Cask+"?ref="+sha, raw)
+			if e != nil {
+				return Package{}, e
+			}
+			if sha == base {
+				s.CaskSource = string(b)
+			}
+			return c.addCask(p, string(b))
 		}
-		return c.parseFormula(b)
+		return p, nil
 	}
 	if tap != "" {
 		s.Tap, e = formula(base)

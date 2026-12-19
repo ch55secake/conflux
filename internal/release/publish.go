@@ -61,6 +61,9 @@ func (g GitHub) request(ctx context.Context, method, endpoint string, body io.Re
 	return json.NewDecoder(res.Body).Decode(result)
 }
 func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes string) error {
+	if !strings.HasPrefix(m.Tag, "v") || Channel(m.Channel, m.Tag[1:]) != nil {
+		return fmt.Errorf("invalid channel tag")
+	}
 	if e := m.Check(dir); e != nil {
 		return e
 	}

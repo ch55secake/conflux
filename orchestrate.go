@@ -27,6 +27,9 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 	assets := fs.String("assets", "dist", "asset directory")
 	latest := fs.String("latest", "", "last stable version without v")
 	explicit := fs.String("version", "", "explicit higher version")
+	channel := fs.String("channel", "", "stable, beta, canary, development or nightly")
+	from := fs.String("promote", "", "verified source manifest")
+	reuse := fs.Bool("compatible", false, "reuse version-independent artifacts on promotion")
 	tag := fs.String("tag", "", "existing recovery tag")
 	apply := fs.Bool("apply", false, "run local stages")
 	github := fs.Bool("github", false, "include GitHub publication")
@@ -37,7 +40,7 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 		return fmt.Errorf("unexpected arguments")
 	}
 	recovery := args[0] == "recover"
-	if recovery && (*tag == "" || *latest != "" || *explicit != "") || !recovery && *tag != "" {
+	if recovery && (*tag == "" || *latest != "" || *explicit != "" || *from != "") || !recovery && *tag != "" {
 		return fmt.Errorf("recover requires only an existing tag and manifest")
 	}
 	f, e := os.Open(*config)
@@ -62,11 +65,30 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 		}
 		m = ledger.Manifest{Schema: ledger.Schema, Repository: c.Repository, Tag: "v" + v, Commit: strings.TrimSpace(string(b)), Channel: "stable", Builder: "local"}
 		m.Expected = append(slices.Sorted(maps.Keys(c.Names(m.Tag))), c.Artifacts.Checksums)
+		if *channel != "" {
+			m.Channel = *channel
+		}
+		if *from != "" {
+			src, e := ledger.Read(*from)
+			if e != nil {
+				return e
+			}
+			if src.Commit != m.Commit || src.Repository != c.Repository {
+				return fmt.Errorf("promotion source mismatch")
+			}
+			m, e = release.Promote(src, *assets, m.Channel, m.Tag, m.Expected, *reuse)
+			if e != nil {
+				return e
+			}
+		}
 		if c.Release.Executor != "" {
 			m.Builder = c.Release.Executor
 		}
 	} else if e != nil {
 		return e
+	}
+	if *channel != "" && m.Channel != *channel || !strings.HasPrefix(m.Tag, "v") || release.Channel(m.Channel, m.Tag[1:]) != nil {
+		return fmt.Errorf("tag and channel disagree")
 	}
 	if m.Repository != c.Repository || recovery && m.Tag != *tag || *explicit != "" && "v"+*explicit != m.Tag {
 		return fmt.Errorf("manifest identity mismatch")

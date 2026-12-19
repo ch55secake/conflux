@@ -118,6 +118,7 @@ func help(w io.Writer) error {
 	c.line("    recover     Resume a release or repair Homebrew distribution")
 	c.line("    stage       Run one stage from a release manifest")
 	c.line("    package     Package Go, Rust, Swift or OCI artifacts")
+	c.line("    publish     Check a native build or publish it to a pinned tag")
 	c.line("    coordinate  Plan releases across dependencies")
 	c.line("    rollback    Plan a rollback to an earlier release")
 	c.line("\n  %s", c.paint(info, "Examples"))

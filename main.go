@@ -25,7 +25,7 @@ func main() {
 		return
 	}
 	timeout := 2 * time.Minute
-	if len(os.Args) > 1 && (os.Args[1] == "release" || os.Args[1] == "stage" || os.Args[1] == "package" || os.Args[1] == "recover") {
+	if len(os.Args) > 1 && (os.Args[1] == "release" || os.Args[1] == "stage" || os.Args[1] == "package" || os.Args[1] == "recover" || os.Args[1] == "publish") {
 		timeout = 30 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -50,6 +50,12 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	fail := func(e error) int {
 		failure(errOut, e)
 		return 1
+	}
+	if len(args) > 0 && args[0] == "publish" {
+		if e := publish(ctx, args[1:], errOut); e != nil {
+			return fail(e)
+		}
+		return 0
 	}
 	if len(args) > 0 && args[0] == "rollback" {
 		if e := rollback(args[1:], out); e != nil {

@@ -15,6 +15,38 @@ import (
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAnnotatedSourceRelease(t *testing.T) {
+	m := ledger.Manifest{Repository: "org/sdk", Tag: "v1.0.0", Channel: "stable", Commit: strings.Repeat("b", 40)}
+	tag := strings.Repeat("a", 40)
+	reads, writes := 0, 0
+	g := GitHub{Token: "fixture", Client: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		var body string
+		switch strings.TrimPrefix(r.URL.Path, "/repos/org/sdk/") {
+		case "git/ref/tags/v1.0.0":
+			reads++
+			if reads == 2 {
+				tag = strings.Repeat("c", 40)
+			}
+			body = fmt.Sprintf(`{"object":{"type":"tag","sha":%q}}`, tag)
+		case "git/tags/" + tag:
+			body = fmt.Sprintf(`{"object":{"type":"commit","sha":%q}}`, m.Commit)
+		case "releases":
+			body = `[{"id":1,"tag_name":"v1.0.0","draft":true}]`
+		case "releases/1":
+			if r.Method == "PATCH" {
+				writes++
+			}
+			body = `{"id":1,"tag_name":"v1.0.0","draft":true}`
+		default:
+			t.Fatal(r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	if err := g.PublishSource(t.Context(), m, ""); err == nil || !strings.Contains(err.Error(), "tag changed") || writes != 0 {
+		t.Fatal(err, writes)
+	}
+}
 func TestPublish(t *testing.T) {
 	dir := t.TempDir()
 	m := ledger.Manifest{Schema: 1, Repository: "a/b", Commit: strings.Repeat("a", 40), Tag: "v1.0.0", Channel: "stable", Builder: "local", Assets: map[string]string{}}

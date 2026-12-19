@@ -25,6 +25,10 @@ func Channel(channel, version string) error {
 		if pre == channel {
 			return nil
 		}
+	case "prerelease":
+		if pre != "" && v.Metadata() == "" {
+			return nil
+		}
 	}
 	return fmt.Errorf("version %s does not belong to channel %s", version, channel)
 }

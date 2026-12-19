@@ -20,10 +20,10 @@ type Config struct {
 	}
 	Repository string
 	Artifacts  struct {
-		Layout             string
-		Files              map[string]string
-		Archive, Checksums string
-		Targets            []string
+		Layout                        string
+		Files                         map[string]string
+		Archive, Checksums, Signature string
+		Targets                       []string
 	}
 	Homebrew struct {
 		Cask                 string
@@ -60,6 +60,9 @@ func Load(r io.Reader) (Config, error) {
 	}
 	if len(c.Names("v1.0.0")) != len(c.Artifacts.Targets)+len(c.Artifacts.Files) || len(c.Artifacts.Targets) > 0 && c.Artifacts.Archive == "" {
 		return c, fmt.Errorf("invalid archive template")
+	}
+	if sig := c.Artifacts.Signature; sig != "" && sig != c.Artifacts.Checksums+".sig" {
+		return c, fmt.Errorf("expected detached checksum signature")
 	}
 	return c, nil
 }
@@ -117,7 +120,14 @@ func (c Config) Evaluate(s Snapshot) Report {
 	}
 	r.Integrity = "failed"
 	r.Reason = "incomplete or inconsistent release inventory"
-	if len(s.Assets) != len(names)+1 || len(s.Checksums) != len(names) || !digest.MatchString(s.Assets[c.Artifacts.Checksums]) {
+	extra := 1
+	if sig := c.Artifacts.Signature; sig != "" {
+		if !digest.MatchString(s.Assets[sig]) {
+			return r
+		}
+		extra++
+	}
+	if len(s.Assets) != len(names)+extra || len(s.Checksums) != len(names) || !digest.MatchString(s.Assets[c.Artifacts.Checksums]) {
 		return r
 	}
 	want := map[string]string{}

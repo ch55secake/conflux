@@ -28,6 +28,24 @@ func TestDenied(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestReplacedAssetDuringObservation(t *testing.T) {
+	c, _ := fixture(t)
+	c.Homebrew.Tap = ""
+	c.Homebrew.Resources = nil
+	reads := 0
+	g := Reader(func(path, _ string) ([]byte, error) {
+		if strings.HasSuffix(path, "releases/latest") {
+			reads++
+			return json.Marshal(release{ID: 1, Tag: "v1.0.29", Assets: []asset{{ID: int64(reads), Name: "archive"}}})
+		}
+		return []byte(`{"sha":"abc"}`), nil
+	})
+	s := g.Observe(c, "")
+	if !s.Stale || c.Evaluate(s).Action != "blocked" {
+		t.Fatal(s)
+	}
+}
 func TestLiveNova(t *testing.T) {
 	if testing.Short() {
 		t.Skip()

@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	Cargo   struct{ Members []string }
 	Release struct {
 		Build, Package, Verify []string
 		Executor               string

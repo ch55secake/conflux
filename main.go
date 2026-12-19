@@ -9,7 +9,9 @@ import (
 	"github.com/ch55secake/conflux/internal/tui"
 	"github.com/charmbracelet/x/term"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -32,6 +34,11 @@ func main() {
 }
 func interactive(args []string, in, out, ci bool) bool { return len(args) == 0 && in && out && !ci }
 func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
+	const usage = "usage: conflux init|status|plan|verify|release|recover|stage|package|history|coordinate|rollback [options]"
+	if len(args) > 0 && (args[0] == "help" || args[0] == "--help") {
+		_, _ = fmt.Fprintln(out, usage)
+		return 0
+	}
 	if len(args) > 0 && args[0] == "rollback" {
 		if e := rollback(args[1:], out); e != nil {
 			_, _ = fmt.Fprintln(errOut, e)
@@ -78,7 +85,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 		return stageCommand(ctx, args[1:], errOut)
 	}
 	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" && args[0] != "recover" {
-		_, _ = fmt.Fprintln(errOut, "usage: conflux status|plan|verify|recover [--config conflux.toml] [--tag vX.Y.Z] [--json]")
+		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -151,12 +158,23 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 		_, e = fmt.Fprintf(out, "%s %s %s\nGitHub: %s\nAssets: %d/%d (%s)\nHomebrew: %s %s\nPR: %s\n", c.Repository, s.Tag, s.Commit, r.Publication, len(s.Assets), expected+1, r.Integrity, s.Tap.Tag, r.Distribution, pr)
 		if e == nil && (args[0] == "plan" || dry) {
 			_, e = fmt.Fprintln(out, "Action:", r.Action)
-			if e == nil && r.Distribution == "pending_distribution" {
-				_, e = fmt.Fprintln(out, c.Homebrew.Formula, "→", s.Tag, "on", c.Homebrew.Branch)
+			if e == nil && (r.Action == "open_pr" || r.Action == "update_pr") {
+				for _, path := range []string{c.Homebrew.Formula, c.Homebrew.Cask} {
+					if path != "" && e == nil {
+						_, e = fmt.Fprintln(out, path, "→", s.Tag, "on", c.Homebrew.Branch)
+					}
+				}
 			}
 		}
 		if e == nil && dry {
-			_, e = fmt.Fprintln(out, "Dry run:", changes[c.Homebrew.Formula])
+			if len(changes) == 0 {
+				_, e = fmt.Fprintln(out, "Dry run: no changes")
+			}
+			for _, path := range slices.Sorted(maps.Keys(changes)) {
+				if e == nil {
+					_, e = fmt.Fprintln(out, "Dry run:", path, "\n"+changes[path])
+				}
+			}
 		}
 		if e == nil && r.Reason != "" {
 			_, e = fmt.Fprintln(out, r.Reason)

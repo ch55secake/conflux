@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -271,7 +272,14 @@ func (g Reader) Observe(c Config, tag string) (s Snapshot) {
 	if e = g.read(repo+"/releases/latest", &now); e != nil {
 		return fail(e)
 	}
-	s.Stale = a != commit || b != base || current != pr || now.Tag != latest.Tag || now.ID != latest.ID
+	observed := now
+	if rel.Tag != latest.Tag {
+		observed = release{}
+		if e = g.read(repo+"/releases/tags/"+s.Tag, &observed); e != nil {
+			return fail(e)
+		}
+	}
+	s.Stale = a != commit || b != base || current != pr || now.Tag != latest.Tag || now.ID != latest.ID || observed.ID != rel.ID || observed.Tag != rel.Tag || observed.Draft || observed.Prerelease || !slices.Equal(observed.Assets, rel.Assets)
 	s.Problem = ""
 	s.Observed = time.Now().UTC()
 	return s

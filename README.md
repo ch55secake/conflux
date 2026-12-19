@@ -27,6 +27,8 @@ For batched tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` 
 
 `release.executor` selects `local` (default), `nova`, or `actions` inside a GitHub Actions job. Configure Nova artifact retrieval for each command that produces files needed by later stages. A retry uses the recorded executor.
 
+The default patch policy uses the highest reachable stable Git tag. `--latest` supplies a floor for shallow checkouts. For Cargo workspaces set `cargo.members = ["cli", "core"]` at the top level. Preview proposed workspace and lockfile edits, commit them, then release from the clean source. A deliberately higher workspace version takes precedence over the patch policy.
+
 For a prepared schema-1 manifest with known output hashes, run `conflux stage prepare --manifest release.json` in a disposable checkout. This creates a local tag and recovery ref. Then use `conflux stage build -- make build`, `conflux stage package -- make package` and `conflux stage verify`. Scripts receive `RELEASE_TAG` and `RELEASE_COMMIT`; `--assets` defaults to `dist`. Keep the manifest outside that directory.
 
 Set `[release]` keys `build`, `package` and `verify` to command arrays. `conflux release --latest 1.0.3` previews the patch version. Add `--apply` to run local stages. Use one `--manifest` path per version; `conflux recover --tag v1.0.4 --apply` resumes from that record. Add `--github` only for publication with `GH_TOKEN` and an existing remote lightweight tag at the pinned commit.

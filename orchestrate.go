@@ -55,8 +55,48 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 	m, e := ledger.Read(*path)
 	create := errors.Is(e, os.ErrNotExist) && !recovery
 	if create {
-		v, e := release.Next(*latest, *explicit, "")
+		omit := ""
+		if *explicit != "" {
+			if sha, err := exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output(); err == nil {
+				src := release.Source{Dir: ".", Tag: "v" + *explicit, Commit: strings.TrimSpace(string(sha))}
+				if src.Check(ctx) == nil {
+					omit = src.Tag
+				}
+			}
+		}
+		base, e := release.Baseline(ctx, ".", *latest, omit)
 		if e != nil {
+			return e
+		}
+		var workspace string
+		var cargo, lock []byte
+		if len(c.Cargo.Members) > 0 {
+			cargo, e = os.ReadFile("Cargo.toml")
+			if e != nil {
+				return e
+			}
+			lock, e = os.ReadFile("Cargo.lock")
+			if e != nil {
+				return e
+			}
+			workspace, e = release.Workspace(cargo, lock, c.Cargo.Members)
+			if e != nil {
+				return e
+			}
+		}
+		v, e := release.Next(base, *explicit, workspace)
+		if e != nil {
+			return e
+		}
+		if workspace != "" && workspace != v {
+			a, b, e := release.Cargo(string(cargo), string(lock), v, c.Cargo.Members)
+			if e != nil {
+				return e
+			}
+			if *apply {
+				return fmt.Errorf("commit workspace and lockfile version %s before preparing the tag", v)
+			}
+			_, e = fmt.Fprintf(out, "# Cargo.toml\n%s\n# Cargo.lock\n%s\n", a, b)
 			return e
 		}
 		b, e := exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output()

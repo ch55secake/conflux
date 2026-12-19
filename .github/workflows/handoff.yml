@@ -1,0 +1,45 @@
+name: Native release rehearsal
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - publish.go
+      - scripts/publish.sh
+      - internal/release/**
+      - .github/workflows/handoff.yml
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare a native handoff fixture
+        run: |
+          mkdir dist
+          for target in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
+            echo "$target" > "dist/conflux_1.2.3_${target}.tar.gz"
+          done
+      - uses: ./
+        with:
+          tag: v1.2.3
+      - run: cd dist && sha256sum -c checksums.txt
+      - name: Rehearse a Conflux release PR without pushing
+        run: |
+          cd "$RUNNER_TEMP"
+          git init -b main project
+          cd project
+          git config user.name conflux
+          git config user.email conflux@example.com
+          git commit --allow-empty -m 'feat: ship an executable'
+          git tag v1.0.0
+          git commit --allow-empty -m 'fix: retry downloads'
+          conflux propose --write | jq -e '.action == "propose" and .tag == "v1.0.1"'
+          git add CHANGELOG.md
+          git commit -m 'chore(release): v1.0.1'
+          conflux propose | jq -e '.action == "publish" and .tag == "v1.0.1"'
+          conflux publish --source-only --changelog --repo "$GITHUB_REPOSITORY" --commit "$(git rev-parse HEAD)" --tag v1.0.1
+          git tag v1.0.1
+          conflux propose | jq -e '.action == "none"'

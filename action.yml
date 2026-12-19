@@ -1,0 +1,69 @@
+name: Publish with Conflux
+description: Validate a native build, then publish an immutable GitHub release through a verified draft
+inputs:
+  setup-only:
+    description: Install the CLI for later steps without preparing a release
+    default: 'false'
+  tag:
+    description: Semantic version tag with v prefix
+    default: ''
+  commit:
+    description: Commit built by the caller (defaults to github.sha)
+    default: ''
+  config:
+    description: Release inventory
+    default: conflux.toml
+  assets:
+    description: Directory containing only files for this release
+    default: dist
+  source-only:
+    description: Explicitly publish without binary assets
+    default: 'false'
+  notes:
+    description: File of additional Markdown release notes
+    default: ''
+  changelog:
+    description: Use the reviewed Conflux changelog entry as the release body
+    default: 'false'
+  title:
+    description: Optional release title
+    default: ''
+  create-tag:
+    description: Allow a new lightweight tag on the current default branch tip
+    default: 'false'
+  publish:
+    description: Set to true to publish after local verification
+    default: 'false'
+  token:
+    description: Repository contents writer for publication
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: '1.26.12'
+        cache: false
+    - name: Build pinned Conflux
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/conflux-bin"
+        GOWORK=off go -C "$GITHUB_ACTION_PATH" build -mod=readonly -o "$RUNNER_TEMP/conflux-bin/conflux" .
+        echo "$RUNNER_TEMP/conflux-bin" >> "$GITHUB_PATH"
+    - name: Verify inventory and release identity
+      if: inputs.setup-only != 'true'
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+        COMMIT: ${{ inputs.commit || github.sha }}
+        CONFIG: ${{ inputs.config }}
+        ASSETS: ${{ inputs.assets }}
+        SOURCE_ONLY: ${{ inputs.source-only }}
+        NOTES: ${{ inputs.notes }}
+        CHANGELOG: ${{ inputs.changelog }}
+        TITLE: ${{ inputs.title }}
+        CREATE_TAG: ${{ inputs.create-tag }}
+        PUBLISH: ${{ inputs.publish }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/publish.sh"

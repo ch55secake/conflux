@@ -20,10 +20,11 @@ type Config struct {
 	}
 	Repository string
 	Artifacts  struct {
-		Layout             string
-		Files              map[string]string
-		Archive, Checksums string
-		Targets            []string
+		Layout                        string
+		GitHubDigests                 bool `toml:"github_digests"`
+		Files                         map[string]string
+		Archive, Checksums, Signature string
+		Targets                       []string
 	}
 	Homebrew struct {
 		Cask                 string
@@ -45,8 +46,11 @@ func Load(r io.Reader) (Config, error) {
 	h := c.Homebrew
 	repo := regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 	hasTap := h.Tap != "" || h.Formula != "" || h.Cask != "" || h.Branch != "" || len(h.Resources) > 0
-	if !repo.MatchString(c.Repository) || hasTap && (!repo.MatchString(h.Tap) || h.Formula == "" && h.Cask == "" || h.Branch == "") || c.Artifacts.Checksums == "" || len(c.Artifacts.Targets)+len(c.Artifacts.Files) == 0 {
+	if !repo.MatchString(c.Repository) || hasTap && (!repo.MatchString(h.Tap) || h.Formula == "" && h.Cask == "" || h.Branch == "") || len(c.Artifacts.Targets)+len(c.Artifacts.Files) == 0 {
 		return c, fmt.Errorf("incomplete configuration")
+	}
+	if c.Artifacts.GitHubDigests == (c.Artifacts.Checksums != "") || c.Artifacts.GitHubDigests && c.Artifacts.Signature != "" {
+		return c, fmt.Errorf("choose a checksum file or GitHub digests")
 	}
 	for _, t := range c.Artifacts.Targets {
 		if !repo.MatchString(t) {
@@ -60,6 +64,9 @@ func Load(r io.Reader) (Config, error) {
 	}
 	if len(c.Names("v1.0.0")) != len(c.Artifacts.Targets)+len(c.Artifacts.Files) || len(c.Artifacts.Targets) > 0 && c.Artifacts.Archive == "" {
 		return c, fmt.Errorf("invalid archive template")
+	}
+	if sig := c.Artifacts.Signature; sig != "" && sig != c.Artifacts.Checksums+".sig" {
+		return c, fmt.Errorf("expected detached checksum signature")
 	}
 	return c, nil
 }
@@ -117,12 +124,25 @@ func (c Config) Evaluate(s Snapshot) Report {
 	}
 	r.Integrity = "failed"
 	r.Reason = "incomplete or inconsistent release inventory"
-	if len(s.Assets) != len(names)+1 || len(s.Checksums) != len(names) || !digest.MatchString(s.Assets[c.Artifacts.Checksums]) {
+	extra := 0
+	if !c.Artifacts.GitHubDigests {
+		if len(s.Checksums) != len(names) || !digest.MatchString(s.Assets[c.Artifacts.Checksums]) {
+			return r
+		}
+		extra++
+	}
+	if sig := c.Artifacts.Signature; sig != "" {
+		if !digest.MatchString(s.Assets[sig]) {
+			return r
+		}
+		extra++
+	}
+	if len(s.Assets) != len(names)+extra {
 		return r
 	}
 	want := map[string]string{}
 	for n, t := range names {
-		if !digest.MatchString(s.Assets[n]) || s.Assets[n] != s.Checksums[n] {
+		if !digest.MatchString(s.Assets[n]) || !c.Artifacts.GitHubDigests && s.Assets[n] != s.Checksums[n] {
 			return r
 		}
 		if c.Homebrew.Cask == "" || t == "cli" || t == "desktop" {

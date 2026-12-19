@@ -162,6 +162,9 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 	if !*apply {
 		return nil
 	}
+	if c.Artifacts.GitHubDigests || c.Artifacts.Signature != "" {
+		return fmt.Errorf("use conflux publish for native or signed handoffs")
+	}
 	if len(c.Release.Build) == 0 || len(c.Release.Package) == 0 || len(c.Release.Verify) == 0 {
 		return fmt.Errorf("set release.build, package and verify argv")
 	}

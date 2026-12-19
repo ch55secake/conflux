@@ -1,0 +1,101 @@
+name: Conflux release proposal
+on:
+  workflow_call:
+    inputs:
+      cargo:
+        description: Update the root Cargo package and its lockfile
+        type: boolean
+        default: false
+    secrets:
+      token:
+        description: Optional repository writer for opening PRs and triggering checks
+        required: false
+    outputs:
+      tag:
+        description: Nonempty only for the merge of a matching release PR
+        value: ${{ jobs.proposal.outputs.tag }}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  proposal:
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: conflux-proposal-${{ github.ref }}
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.plan.outputs.approved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Conflux
+        uses: ch55secake/conflux@fab75fd50b5cea19a45b5668a5a88fbba94199f8
+        with:
+          setup-only: 'true'
+      - name: Select version and prepare release notes with Conflux
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CARGO_PACKAGE: ${{ inputs.cargo }}
+        run: |
+          set -euo pipefail
+          root="repos/$GITHUB_REPOSITORY"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$(gh api "$root/commits/$GITHUB_REF_NAME" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "Skipping superseded commit $GITHUB_SHA"
+            exit 0
+          fi
+          plan=$(conflux propose --cargo="$CARGO_PACKAGE" --write)
+          base=$(jq -r .base <<< "$plan")
+          latest=$(gh api --paginate "$root/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -1)
+          if [[ "$base" != "$latest" ]]; then
+            echo "::error::Reachable tag '$base' differs from published version '$latest'. Recover the original release before continuing."
+            exit 1
+          fi
+          tag=$(jq -r '.tag // empty' <<< "$plan")
+          case "$(jq -r .action <<< "$plan")" in
+            none)
+              echo "Conflux: no releasable changes since ${base:-repository creation}."
+              ;;
+            propose)
+              pending=$(gh api --paginate "$root/pulls?state=open&base=$GITHUB_REF_NAME&per_page=100" \
+                --jq '.[] | select(.head.repo.full_name == .base.repo.full_name and (.head.ref | startswith("release-please--"))) | .html_url')
+              if [[ -n "$pending" ]]; then
+                echo "::error::Retire the previous release PR before opening another: $pending"
+                exit 1
+              fi
+              echo "Conflux: proposing $tag"
+              jq -r .notes <<< "$plan" > "$RUNNER_TEMP/conflux-notes.md"
+              echo "files=$(jq -r '.files | join(",")' <<< "$plan")" >> "$GITHUB_OUTPUT"
+              echo "candidate=$tag" >> "$GITHUB_OUTPUT"
+              ;;
+            publish)
+              gh api "$root/commits/$GITHUB_SHA/pulls" |
+                jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --arg base "$GITHUB_REF_NAME" \
+                  'any(.[]; .merged_at and .merge_commit_sha == $sha and .base.ref == $base and
+                    .head.repo.full_name == $repo and .head.ref == "automation/conflux-release")'
+              echo "Conflux: approved $tag at $GITHUB_SHA"
+              echo "approved=$tag" >> "$GITHUB_OUTPUT"
+              ;;
+            *) exit 1 ;;
+          esac
+      - name: Open or refresh the Conflux release PR
+        if: steps.plan.outputs.candidate != ''
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
+        with:
+          token: ${{ secrets.token || github.token }}
+          branch: automation/conflux-release
+          base: ${{ github.ref_name }}
+          add-paths: ${{ steps.plan.outputs.files }}
+          title: 'chore(release): ${{ steps.plan.outputs.candidate }}'
+          commit-message: 'chore(release): ${{ steps.plan.outputs.candidate }}'
+          body-path: ${{ runner.temp }}/conflux-notes.md

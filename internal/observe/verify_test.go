@@ -44,3 +44,28 @@ func TestIntegrity(t *testing.T) {
 		t.Fatal("duplicate")
 	}
 }
+
+func TestGitHubDigestOnly(t *testing.T) {
+	c, s := fixture(t)
+	c.Artifacts.GitHubDigests = true
+	c.Artifacts.Checksums = ""
+	delete(s.Assets, "checksums.txt")
+	s.Checksums = nil
+	s.AssetIDs = map[string]int64{}
+	for n := range s.Assets {
+		id := int64(len(s.AssetIDs) + 1)
+		s.AssetIDs[n] = id
+		s.Assets[n] = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(id))))
+	}
+	get := func(id int64, w io.Writer) error { _, err := fmt.Fprint(w, id); return err }
+	if r := c.Verify(s, get, nil); r.Integrity != "verified" {
+		t.Fatal(r)
+	}
+	for n := range s.Assets {
+		s.AssetIDs[n] = 99
+		break
+	}
+	if r := c.Verify(s, get, nil); r.Integrity != "failed" {
+		t.Fatal(r)
+	}
+}

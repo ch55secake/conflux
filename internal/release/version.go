@@ -63,21 +63,28 @@ func Cargo(manifest, lock, target string, members []string) (string, string, err
 		return "", "", e
 	}
 	old := cfg.Workspace.Package.Version
+	return editCargo(manifest, lock, "workspace.package", old, target, members)
+}
+
+func editCargo(manifest, lock, sectionName, old, target string, members []string) (string, string, error) {
 	if _, e := Next(old, target, ""); e != nil || old == "" || target == "" || len(members) == 0 {
 		return "", "", fmt.Errorf("invalid Cargo transition")
 	}
 	field := regexp.MustCompile(`(?m)^version\s*=\s*"` + regexp.QuoteMeta(old) + `"`)
-	section := regexp.MustCompile(`(?m)^\[workspace\.package\]\s*$`).FindStringIndex(manifest)
+	section := regexp.MustCompile(`(?m)^\[` + regexp.QuoteMeta(sectionName) + `\]\s*$`).FindStringIndex(manifest)
 	if section == nil {
-		return "", "", fmt.Errorf("workspace version missing")
+		return "", "", fmt.Errorf("%s version missing", sectionName)
 	}
 	tail := manifest[section[1]:]
 	body, _, _ := strings.Cut(tail, "\n[")
 	edit := func(s string) string { return field.ReplaceAllString(s, `version = "`+target+`"`) }
 	if len(field.FindAllString(body, -1)) != 1 {
-		return "", "", fmt.Errorf("unsupported workspace layout")
+		return "", "", fmt.Errorf("unsupported %s layout", sectionName)
 	}
 	manifest = manifest[:section[1]] + edit(body) + tail[len(body):]
+	if sectionName == "package" && lock == "" {
+		return manifest, "", nil
+	}
 	needed := map[string]bool{}
 	for _, m := range members {
 		needed[m] = true

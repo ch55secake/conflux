@@ -18,9 +18,11 @@ import (
 )
 
 type GitHub struct {
-	Client   *http.Client
-	Token    string
-	Progress func(action, name string)
+	Client        *http.Client
+	Token         string
+	Progress      func(action, name string)
+	GenerateNotes bool
+	Title         string
 }
 type upload struct {
 	ID                  int64
@@ -30,6 +32,7 @@ type remote struct {
 	ID                int64
 	Draft, Prerelease bool
 	Tag               string `json:"tag_name"`
+	Target            string `json:"target_commitish"`
 	Assets            []upload
 }
 
@@ -70,6 +73,21 @@ func (g GitHub) request(ctx context.Context, method, endpoint string, body io.Re
 	return json.NewDecoder(res.Body).Decode(result)
 }
 func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes string) error {
+	if e := m.Check(dir); e != nil {
+		return e
+	}
+	return g.publish(ctx, m, dir, notes)
+}
+
+// PublishSource is for libraries and container projects with no binary uploads.
+func (g GitHub) PublishSource(ctx context.Context, m ledger.Manifest, notes string) error {
+	if len(m.Assets) != 0 || len(m.Expected) != 0 || len(m.Commit) != 40 {
+		return fmt.Errorf("invalid source-only release")
+	}
+	return g.publish(ctx, m, "", notes)
+}
+
+func (g GitHub) publish(ctx context.Context, m ledger.Manifest, dir, notes string) error {
 	progress := g.Progress
 	if progress == nil {
 		progress = func(string, string) {}
@@ -77,17 +95,26 @@ func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 	if !strings.HasPrefix(m.Tag, "v") || Channel(m.Channel, m.Tag[1:]) != nil {
 		return fmt.Errorf("invalid channel tag")
 	}
-	if e := m.Check(dir); e != nil {
-		return e
-	}
 	if g.Token == "" || g.Client == nil || strings.Count(m.Repository, "/") != 1 || strings.ContainsAny(m.Repository, "?#%") || strings.Contains(m.Repository, "..") {
 		return fmt.Errorf("invalid GitHub settings")
 	}
 	root := "https://api.github.com/repos/" + m.Repository
+	var pinned string
 	checkTag := func() error {
 		var ref struct{ Object struct{ SHA, Type string } }
 		if e := g.request(ctx, "GET", root+"/git/ref/tags/"+url.PathEscape(m.Tag), nil, &ref); e != nil {
 			return e
+		}
+		if pinned != "" && pinned != ref.Object.SHA {
+			return fmt.Errorf("remote tag changed")
+		}
+		pinned = ref.Object.SHA
+		if ref.Object.Type == "tag" {
+			var annotated struct{ Object struct{ SHA, Type string } }
+			if e := g.request(ctx, "GET", root+"/git/tags/"+pinned, nil, &annotated); e != nil {
+				return e
+			}
+			ref = annotated
 		}
 		if ref.Object.Type != "commit" || ref.Object.SHA != m.Commit {
 			return fmt.Errorf("remote tag mismatch")
@@ -117,7 +144,11 @@ func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 	}
 	pre := m.Channel != "stable"
 	if r.ID == 0 {
-		body, _ := json.Marshal(map[string]any{"tag_name": m.Tag, "target_commitish": m.Commit, "draft": true, "prerelease": pre, "body": notes, "name": m.Tag})
+		title := g.Title
+		if title == "" {
+			title = m.Tag
+		}
+		body, _ := json.Marshal(map[string]any{"tag_name": m.Tag, "target_commitish": m.Commit, "draft": true, "prerelease": pre, "body": notes, "name": title, "generate_release_notes": g.GenerateNotes})
 		if e := g.request(ctx, "POST", root+"/releases", strings.NewReader(string(body)), &r); e != nil {
 			return e
 		}
@@ -128,6 +159,9 @@ func (g GitHub) Publish(ctx context.Context, m ledger.Manifest, dir, notes strin
 	}
 	if r.ID <= 0 || r.Tag != m.Tag || r.Prerelease != pre {
 		return fmt.Errorf("release metadata mismatch")
+	}
+	if r.Draft && len(r.Target) == 40 && r.Target != m.Commit {
+		return fmt.Errorf("draft targets a different commit")
 	}
 	endpoint := fmt.Sprintf("%s/releases/%d", root, r.ID)
 	seen := map[string]bool{}

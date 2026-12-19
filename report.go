@@ -45,16 +45,29 @@ func (c *console) report(cfg observe.Config, s observe.Snapshot, r observe.Repor
 	if s.Layout != nil {
 		files = s.Layout
 	}
-	count := fmt.Sprintf("%d/%d", len(s.Assets), len(files)+1)
+	total := len(files)
+	if !cfg.Artifacts.GitHubDigests {
+		total++
+	}
+	if cfg.Artifacts.Signature != "" {
+		total++
+	}
+	count := fmt.Sprintf("%d/%d", len(s.Assets), total)
 	switch r.Integrity {
 	case "verified":
 		c.row("✓", "Assets", count+"  SHA-256 verified")
 	case "consistent":
-		c.row("✓", "Assets", count+"  checksums match GitHub")
+		if cfg.Artifacts.GitHubDigests {
+			c.row("✓", "Assets", count+"  GitHub digests available")
+		} else {
+			c.row("✓", "Assets", count+"  checksums match GitHub")
+		}
 	case "failed":
 		c.row("✗", "Assets", count+"  integrity check failed")
-		if _, ok := s.Assets[cfg.Artifacts.Checksums]; !ok {
-			c.item("missing", cfg.Artifacts.Checksums)
+		for _, name := range []string{cfg.Artifacts.Checksums, cfg.Artifacts.Signature} {
+			if _, ok := s.Assets[name]; name != "" && !ok {
+				c.item("missing", name)
+			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(files)) {
 			if _, ok := s.Assets[name]; !ok {
@@ -64,7 +77,7 @@ func (c *console) report(cfg observe.Config, s observe.Snapshot, r observe.Repor
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(s.Assets)) {
-			if _, ok := files[name]; !ok && name != cfg.Artifacts.Checksums {
+			if _, ok := files[name]; !ok && name != cfg.Artifacts.Checksums && name != cfg.Artifacts.Signature {
 				c.item("extra", name)
 			}
 		}

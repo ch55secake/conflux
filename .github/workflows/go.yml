@@ -15,6 +15,10 @@ on:
         description: Version selected by the caller, for example a Release Please draft
         type: string
         default: ''
+      commit:
+        description: Expected release commit when supplying a tag
+        type: string
+        default: ''
     outputs:
       published:
         value: ${{ jobs.publish.outputs.published }}
@@ -37,25 +41,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ch55secake/conflux@7d12a726cfa0ab289ca85f42a611a1c2d4b06ae2
+        with:
+          setup-only: 'true'
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
-      - name: Install Conflux CLI
-        working-directory: ${{ runner.temp }}
-        run: |
-          archive=conflux_1.0.2_linux_amd64.tar.gz
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/ch55secake/conflux/releases/download/v1.0.2/$archive"
-          echo "a14f281c1013991aca3567e90eef635552215e322ee5ae965acf87c31e017ce3  $archive" | sha256sum -c -
-          mkdir conflux-bin
-          tar -xzf "$archive" -C conflux-bin conflux
-          echo "$RUNNER_TEMP/conflux-bin" >> "$GITHUB_PATH"
       - name: Resolve the version once
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit || github.sha }}
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$COMMIT" = "$GITHUB_SHA"
           if [[ -z "$TAG" ]]; then
             last=$(git tag --merged HEAD --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++')
             if [[ -n "$last" ]]; then
@@ -101,10 +101,11 @@ jobs:
               done
             done
           fi
-      - uses: ch55secake/conflux@1fbd62e7ddc6df0024108ca06847448626173dea
+      - name: Verify finished assets
         if: steps.version.outputs.tag != ''
-        with:
-          tag: ${{ steps.version.outputs.tag }}
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: conflux publish --repo "$GITHUB_REPOSITORY" --tag "$TAG" --commit "$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main' && steps.version.outputs.tag != ''
         with:
@@ -128,7 +129,7 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: dist
-      - uses: ch55secake/conflux@1fbd62e7ddc6df0024108ca06847448626173dea
+      - uses: ch55secake/conflux@7d12a726cfa0ab289ca85f42a611a1c2d4b06ae2
         with:
           tag: ${{ needs.build.outputs.tag }}
           create-tag: 'true'

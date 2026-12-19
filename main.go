@@ -18,6 +18,9 @@ func main() {
 	os.Exit(code)
 }
 func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
+	if len(args) > 0 && args[0] == "stage" {
+		return stageCommand(ctx, args[1:], errOut)
+	}
 	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" && args[0] != "recover" {
 		_, _ = fmt.Fprintln(errOut, "usage: conflux status|plan|verify|recover [--config conflux.toml] [--tag vX.Y.Z] [--json]")
 		return 2

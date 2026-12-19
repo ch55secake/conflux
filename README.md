@@ -15,3 +15,5 @@ All commands read fresh GitHub evidence. `consistent` compares the manifest with
 Omit `--config` to use `conflux.toml` in the working directory.
 
 For batched tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` under `[homebrew]`. Plans wait until the quiet period ends or the oldest pending stable release reaches the cap.
+
+For a prepared schema-1 manifest with known output hashes, run `conflux stage prepare --manifest release.json` in a disposable checkout. This creates a local tag and recovery ref. Then use `conflux stage build -- make build`, `conflux stage package -- make package` and `conflux stage verify`. Scripts receive `RELEASE_TAG` and `RELEASE_COMMIT`; `--assets` defaults to `dist`. Keep the manifest outside that directory.

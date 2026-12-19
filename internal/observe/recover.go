@@ -8,8 +8,8 @@ import (
 )
 
 // RecoverHomebrew has no build, tag or release writer. A nil store is a preview.
-func (c Config) RecoverHomebrew(ctx context.Context, s Snapshot, get Download, store brew.Store, validate brew.Validate) (Report, map[string]string) {
-	r := c.Verify(s, get)
+func (c Config) RecoverHomebrew(ctx context.Context, s Snapshot, get Download, store brew.Store, validate brew.Validate, verified func(string)) (Report, map[string]string) {
+	r := c.Verify(s, get, verified)
 	if r.Integrity != "verified" || r.Action != "open_pr" && r.Action != "update_pr" {
 		return r, nil
 	}

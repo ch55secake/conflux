@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"slices"
 	"testing"
 )
 
@@ -19,20 +20,23 @@ func TestIntegrity(t *testing.T) {
 		}
 	}
 	get := func(id int64, w io.Writer) error { _, e := fmt.Fprint(w, id); return e }
-	if r := c.Verify(s, get); r.Integrity != "verified" {
+	var verified []string
+	track := func(name string) { verified = append(verified, name) }
+	if r := c.Verify(s, get, track); r.Integrity != "verified" || len(verified) != len(s.Assets) {
 		t.Fatal(r)
 	}
 	s.AssetIDs["checksums.txt"] = 99
-	if r := c.Verify(s, get); r.Integrity != "failed" {
+	verified = nil
+	if r := c.Verify(s, get, track); r.Integrity != "failed" || slices.Contains(verified, "checksums.txt") {
 		t.Fatal(r)
 	}
 	s.Assets["extra"] = "bad"
-	if r := c.Verify(s, nil); r.Action != "blocked" {
+	if r := c.Verify(s, nil, nil); r.Action != "blocked" {
 		t.Fatal(r)
 	}
 	delete(s.Assets, "extra")
 	c.Artifacts.Archive = "renamed_{arch}_{os}"
-	if r := c.Verify(s, nil); r.Integrity != "failed" {
+	if r := c.Verify(s, nil, nil); r.Integrity != "failed" {
 		t.Fatal(r)
 	}
 	line := s.Assets["checksums.txt"] + "  file\n"

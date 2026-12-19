@@ -19,7 +19,7 @@ func Stream(ctx context.Context, repo string) Download {
 		return cmd.Run()
 	}
 }
-func (c Config) Verify(s Snapshot, get Download) Report {
+func (c Config) Verify(s Snapshot, get Download, verified func(string)) Report {
 	r := c.Evaluate(s)
 	if r.Integrity != "consistent" {
 		return r
@@ -35,6 +35,9 @@ func (c Config) Verify(s Snapshot, get Download) Report {
 		}
 		if fmt.Sprintf("%x", h.Sum(nil)) != s.Assets[n] {
 			return Report{r.Publication, "failed", "unknown", "blocked", "checksum mismatch: " + n}
+		}
+		if verified != nil {
+			verified(n)
 		}
 	}
 	r.Integrity = "verified"

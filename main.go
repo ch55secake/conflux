@@ -9,9 +9,7 @@ import (
 	"github.com/ch55secake/conflux/internal/tui"
 	"github.com/charmbracelet/x/term"
 	"io"
-	"maps"
 	"os"
-	"slices"
 	"time"
 )
 
@@ -21,7 +19,7 @@ var version = "dev"
 func main() {
 	if interactive(os.Args[1:], term.IsTerminal(os.Stdin.Fd()), term.IsTerminal(os.Stdout.Fd()), os.Getenv("CI") != "" || os.Getenv("GITHUB_ACTIONS") != "") {
 		if e := tui.Run(os.Getenv("CONFLUX_PROJECTS")); e != nil {
-			_, _ = fmt.Fprintln(os.Stderr, e)
+			failure(os.Stderr, e)
 			os.Exit(1)
 		}
 		return
@@ -43,50 +41,49 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 		}
 		return 0
 	}
-	const usage = "usage: conflux init|status|plan|verify|release|recover|stage|package|history|coordinate|rollback [options]"
-	if len(args) > 0 && (args[0] == "help" || args[0] == "--help") {
-		_, _ = fmt.Fprintln(out, usage)
+	if len(args) > 0 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		if help(out) != nil {
+			return 1
+		}
 		return 0
+	}
+	fail := func(e error) int {
+		failure(errOut, e)
+		return 1
 	}
 	if len(args) > 0 && args[0] == "rollback" {
 		if e := rollback(args[1:], out); e != nil {
-			_, _ = fmt.Fprintln(errOut, e)
-			return 1
+			return fail(e)
 		}
 		return 0
 	}
 	if len(args) > 0 && args[0] == "coordinate" {
 		if e := coordinate(args[1:], out); e != nil {
-			_, _ = fmt.Fprintln(errOut, e)
-			return 1
+			return fail(e)
 		}
 		return 0
 	}
 	if len(args) > 0 && args[0] == "package" {
-		if e := packageCommand(ctx, args[1:]); e != nil {
-			_, _ = fmt.Fprintln(errOut, e)
-			return 1
+		if e := packageCommand(ctx, args[1:], errOut); e != nil {
+			return fail(e)
 		}
 		return 0
 	}
 	if len(args) > 0 && args[0] == "history" {
 		if e := history(args[1:], out); e != nil {
-			_, _ = fmt.Fprintln(errOut, e)
-			return 1
+			return fail(e)
 		}
 		return 0
 	}
 	if len(args) > 0 && args[0] == "init" {
 		if e := initialize(args[1:], out); e != nil {
-			_, _ = fmt.Fprintln(errOut, e)
-			return 1
+			return fail(e)
 		}
 		return 0
 	}
 	if len(args) > 0 && (args[0] == "release" || args[0] == "recover" && !onlyHomebrew(args)) {
 		if e := orchestrate(ctx, args, out, errOut); e != nil {
-			_, _ = fmt.Fprintln(errOut, e)
-			return 1
+			return fail(e)
 		}
 		return 0
 	}
@@ -94,7 +91,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 		return stageCommand(ctx, args[1:], errOut)
 	}
 	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" && args[0] != "recover" {
-		_, _ = fmt.Fprintln(errOut, usage)
+		if len(args) > 0 {
+			failure(errOut, fmt.Errorf("unknown command %q", args[0]))
+		}
+		_ = help(errOut)
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -116,35 +116,47 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 		return 2
 	}
 	if args[0] == "recover" && (dry == apply || apply && tapDir == "" || only != "homebrew" || *tag == "") {
-		_, _ = fmt.Fprintln(errOut, "recover requires --tag vX.Y.Z --only homebrew and either --dry-run or --apply --tap-checkout DIR")
+		failure(errOut, fmt.Errorf("recover requires --tag vX.Y.Z --only homebrew and either --dry-run or --apply --tap-checkout DIR"))
 		return 2
 	}
 	f, e := os.Open(*config)
 	if e != nil {
-		_, _ = fmt.Fprintln(errOut, e)
+		failure(errOut, e)
 		return 2
 	}
 	defer func() { _ = f.Close() }()
 	c, e := observe.Load(f)
 	if e != nil {
-		_, _ = fmt.Fprintln(errOut, e)
+		failure(errOut, e)
 		return 2
+	}
+	start := time.Now()
+	log := output(out)
+	if !*machine {
+		log.heading(args[0], c.Repository)
 	}
 	s := read(c, *tag)
 	r := c.Evaluate(s)
+	var verified func(string)
+	if !*machine {
+		log.source(s, *tag)
+		if r.Integrity == "consistent" && (args[0] == "verify" || args[0] == "recover") {
+			verified = log.verification(s)
+		}
+	}
+	get := observe.Stream(ctx, c.Repository)
 	var changes map[string]string
 	if apply && (r.Action == "open_pr" || r.Action == "update_pr") {
 		store, gate, err := tapWriter(ctx, c, s, tapDir)
 		if err != nil {
-			_, _ = fmt.Fprintln(errOut, err)
-			return 1
+			return fail(err)
 		}
-		r, changes = c.RecoverHomebrew(ctx, s, observe.Stream(ctx, c.Repository), store, gate)
+		r, changes = c.RecoverHomebrew(ctx, s, get, store, gate, verified)
 	} else if dry || apply {
-		r, changes = c.RecoverHomebrew(ctx, s, observe.Stream(ctx, c.Repository), nil, nil)
+		r, changes = c.RecoverHomebrew(ctx, s, get, nil, nil, verified)
 	}
 	if args[0] == "verify" {
-		r = c.Verify(s, observe.Stream(ctx, c.Repository))
+		r = c.Verify(s, get, verified)
 	}
 	if *machine {
 		e = json.NewEncoder(out).Encode(struct {
@@ -154,40 +166,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 			Preview    map[string]string `json:",omitempty"`
 		}{c.Repository, s, r, changes})
 	} else {
-		pr := "none"
-		if s.PR != 0 {
-			pr = fmt.Sprintf("#%d %s", s.PR, s.Proposal.Tag)
-		} else if s.Problem != "" || s.Stale {
-			pr = "unknown"
-		}
-		expected := len(c.Names(s.Tag))
-		if s.Layout != nil {
-			expected = len(s.Layout)
-		}
-		_, e = fmt.Fprintf(out, "%s %s %s\nGitHub: %s\nAssets: %d/%d (%s)\nHomebrew: %s %s\nPR: %s\n", c.Repository, s.Tag, s.Commit, r.Publication, len(s.Assets), expected+1, r.Integrity, s.Tap.Tag, r.Distribution, pr)
-		if e == nil && (args[0] == "plan" || dry) {
-			_, e = fmt.Fprintln(out, "Action:", r.Action)
-			if e == nil && (r.Action == "open_pr" || r.Action == "update_pr") {
-				for _, path := range []string{c.Homebrew.Formula, c.Homebrew.Cask} {
-					if path != "" && e == nil {
-						_, e = fmt.Fprintln(out, path, "→", s.Tag, "on", c.Homebrew.Branch)
-					}
-				}
-			}
-		}
-		if e == nil && dry {
-			if len(changes) == 0 {
-				_, e = fmt.Fprintln(out, "Dry run: no changes")
-			}
-			for _, path := range slices.Sorted(maps.Keys(changes)) {
-				if e == nil {
-					_, e = fmt.Fprintln(out, "Dry run:", path, "\n"+changes[path])
-				}
-			}
-		}
-		if e == nil && r.Reason != "" {
-			_, e = fmt.Fprintln(out, r.Reason)
-		}
+		log.report(c, s, r, dry, changes, start)
+		e = log.err
 	}
 	if e != nil || r.Action == "blocked" {
 		return 1

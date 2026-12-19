@@ -65,5 +65,15 @@ func initialize(args []string, out io.Writer) error {
 		_ = f.Close()
 		return e
 	}
-	return f.Close()
+	if e := f.Close(); e != nil {
+		return e
+	}
+	if terminal(out) {
+		log := output(out)
+		log.heading("init", *repo)
+		log.row("✓", "Created", "conflux.toml")
+		log.row("→", "Next", "Review the archive names and targets, then run conflux plan")
+		return log.err
+	}
+	return nil
 }

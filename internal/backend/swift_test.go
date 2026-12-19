@@ -32,3 +32,19 @@ func TestHelios(t *testing.T) {
 		}
 	}
 }
+func TestNotarisation(t *testing.T) {
+	s := Signing{"developer", "sensitive"}
+	d := t.TempDir() + "/dist"
+	e := s.Swift(t.Context(), "App", "v1.0.0", d, func(_ context.Context, args ...string) error {
+		if args[0] == "xcrun" {
+			return fmt.Errorf("sensitive")
+		}
+		return nil
+	})
+	if e == nil || e.Error() != "signing or notarisation failed: xcrun" {
+		t.Fatal(e)
+	}
+	if _, e = os.Stat(d + "/checksums.txt"); !os.IsNotExist(e) {
+		t.Fatal("premature digest")
+	}
+}

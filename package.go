@@ -36,8 +36,10 @@ func packageCommand(ctx context.Context, args []string) error {
 	}
 	run := func(ctx context.Context, args ...string) error {
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-		cmd.Stdout = os.Stderr
-		cmd.Stderr = os.Stderr
+		if args[0] != "codesign" && args[0] != "xcrun" {
+			cmd.Stdout = os.Stderr
+			cmd.Stderr = os.Stderr
+		}
 		return cmd.Run()
 	}
 	tag := os.Getenv("RELEASE_TAG")
@@ -47,7 +49,7 @@ func packageCommand(ctx context.Context, args []string) error {
 	case "aggregate":
 		return backend.Aggregate(c, tag, *dest)
 	case "swift":
-		return backend.Swift(ctx, g.Binary, tag, *dest, run)
+		return (backend.Signing{Identity: os.Getenv("CONFLUX_SIGN_IDENTITY"), Profile: os.Getenv("CONFLUX_NOTARY_PROFILE")}).Swift(ctx, g.Binary, tag, *dest, run)
 	case "go":
 		return g.Package(ctx, c, tag, *dest, run)
 	default:

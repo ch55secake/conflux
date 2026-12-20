@@ -38,16 +38,20 @@ func loadConfig(path string) (observe.Config, error) {
 	return cfg, nil
 }
 
+func fsHas(fs *flag.FlagSet, name string) bool {
+	var set bool
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}
+
 // Project lists are explicit so CONFLUX_PROJECTS cannot change the JSON shape
 // or the repository selected by an existing single-project command.
 func projectStatus(fs *flag.FlagSet, all bool, tag string, machine bool, out, stderr io.Writer, read reader) int {
-	var configured bool
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "config" {
-			configured = true
-		}
-	})
-	if configured || all && fs.NArg() != 0 {
+	if fsHas(fs, "config") || all && fs.NArg() != 0 {
 		failure(stderr, fmt.Errorf("choose one of --config, --all or project paths"))
 		return 2
 	}
@@ -106,11 +110,7 @@ func projectStatus(fs *flag.FlagSet, all bool, tag string, machine bool, out, st
 
 func projectTable(out io.Writer, rows []inspection) error {
 	log := output(out)
-	type line [5]string
-	table := []line{{"REPOSITORY", "GITHUB", "ASSETS", "HOMEBREW", "NEXT"}}
-	for i, title := range table[0] {
-		table[0][i] = log.paint(info, title)
-	}
+	table := [][]string{{"REPOSITORY", "GITHUB", "ASSETS", "HOMEBREW", "NEXT"}}
 	for _, row := range rows {
 		s, r := row.Snapshot, row.Report
 		tag, tap := label(s.Tag), label(s.Tap.Tag)
@@ -138,12 +138,19 @@ func projectTable(out io.Writer, rows []inspection) error {
 			assets = log.paint(dim, assets)
 		}
 		mark, style, next := nextStep(s, r)
-		table = append(table, line{
+		table = append(table, []string{
 			log.paint(bold, label(row.Repository)), tag, assets, tap,
 			log.paint(style, mark+" "+label(next)),
 		})
 	}
 
+	return log.table(table)
+}
+
+func (log *console) table(table [][]string) error {
+	for i, title := range table[0] {
+		table[0][i] = log.paint(info, title)
+	}
 	// Measure visible cells so ANSI escapes never shift a column.
 	for col := 0; col < len(table[0])-1; col++ {
 		width := 0
@@ -155,7 +162,7 @@ func projectTable(out io.Writer, rows []inspection) error {
 		}
 	}
 	for _, cells := range table {
-		log.line("%s", strings.Join(cells[:], "  "))
+		log.line("%s", strings.Join(cells, "  "))
 	}
 	return log.err
 }

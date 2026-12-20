@@ -33,7 +33,9 @@ type reader func(observe.Config, string) observe.Snapshot
 
 func run(ctx context.Context, args []string, out, errOut io.Writer, read reader) int {
 	if len(args) == 0 {
-		args = []string{"help"}
+		args = []string{"releases"}
+	} else if args[0] == "--json" || args[0] == "--owner" || strings.HasPrefix(args[0], "--owner=") {
+		args = append([]string{"releases"}, args...)
 	}
 	if args[0] == "help" && len(args) == 2 {
 		args = []string{args[1], "--help"}
@@ -44,6 +46,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read reader)
 		_, err = fmt.Fprintln(out, "conflux", version)
 	case "help", "--help", "-h":
 		err = help(out)
+	case "releases":
+		err = releases(ctx, args[1:], out)
 	case "propose":
 		err = propose(ctx, args[1:], out)
 	case "publish":
@@ -166,6 +170,11 @@ func inspect(ctx context.Context, args []string, out, errOut io.Writer, read rea
 	if args[0] == "recover" && (dry == apply || apply && tapDir == "" || only != "homebrew" || *tag == "") {
 		failure(errOut, fmt.Errorf("recover requires --tag vX.Y.Z --only homebrew and either --dry-run or --apply --tap-checkout DIR"))
 		return 2
+	}
+	if args[0] == "status" && *tag == "" && !fsHas(fs, "config") {
+		if _, err := os.Stat(*config); errors.Is(err, os.ErrNotExist) {
+			return exitCode(releaseOverview(ctx, "", *machine, out), errOut)
+		}
 	}
 	c, e := loadConfig(*config)
 	if e != nil {

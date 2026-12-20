@@ -42,11 +42,27 @@ Add the `export` line to your shell profile if `~/.local/bin` isn’t already on
 
 To build from source with Go 1.26.5 or newer, run `go build -o bin/conflux .` at the repository root. Use `gh auth status` to check access to the source and tap.
 
+## Release overview
+
+Run `conflux` or `conflux releases` anywhere. The overview uses your authenticated `gh` account to read non-archived GitHub repositories you own or collaborate on and the repositories visible in your organizations. It looks for a root `conflux.toml` naming the repository or a default-branch Actions workflow that calls the Conflux action, reusable workflow or release CLI.
+
+```sh
+conflux
+conflux releases --owner my-org
+conflux --json | jq '.[] | {Repository, Tag, PublishedAt, ReleaseURL, run: .Workflow.URL}'
+```
+
+Each row shows the latest stable GitHub release, newest first. Narrow terminals show age instead of the full UTC date. Duration is elapsed time from creation to completion of the matching Actions run, including queue time. Conflux matches the workflow at the tag and the publication time against runs on that commit, or its parent when explicitly identified by a `Release source:` trailer. Newer activity on the default branch is separate from the published tag.
+
+`No workflow` means the tag has no recognized Conflux workflow, for example a release before migration. `No match` means no corresponding run was found. `No release` means the project has no stable release yet. Use `verify` to check the actual downloads.
+
+`--json` returns an array with full timestamps, release URLs, commit IDs and available workflow details. If a lookup fails, Conflux reports the error on stderr and exits with 1, retaining any results from other repositories.
+
 ## Inspect and plan
 
-Run `conflux` for the command list and `conflux help status` or `conflux status --help` for command flags. Help and results go to stdout. Invocation errors go to stderr.
+Run `conflux --help` for the command list and `conflux help status` or `conflux status --help` for command flags. Help and results go to stdout. Invocation errors go to stderr.
 
-Commands use `conflux.toml` in the working directory unless you pass `--config`. With no `--tag`, the reader selects GitHub’s latest stable release. Use an explicit tag to investigate an earlier release.
+`status` uses `conflux.toml` in the working directory and falls back to the release overview if the file is absent. An explicit `--config` or `--tag` always selects project mode. With no `--tag`, the reader selects GitHub’s latest stable release. Use an explicit tag to investigate an earlier release.
 
 ```sh
 conflux status

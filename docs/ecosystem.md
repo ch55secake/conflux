@@ -1,6 +1,6 @@
 # Optional integrations
 
-These candidates are independent of the CLI, terminal dashboard and GitHub release pipeline. Enable a destination per repository and channel. Unconfigured destinations should perform no discovery or credential lookup.
+These candidates are independent of the CLI and GitHub release pipeline. Enable a destination per repository and channel. Unconfigured destinations should perform no discovery or credential lookup.
 
 | Priority | Destination | First useful operation | Adoption signal |
 | --- | --- | --- | --- |

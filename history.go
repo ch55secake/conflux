@@ -16,7 +16,7 @@ func history(args []string, out io.Writer) error {
 	fs.StringVar(&f.Stage, "stage", "", "stage")
 	fs.StringVar(&f.Channel, "channel", "", "channel")
 	machine := fs.Bool("json", false, "output JSON")
-	if e := fs.Parse(args); e != nil {
+	if e := parseFlags(fs, args, out); e != nil {
 		return e
 	}
 	paths := fs.Args()

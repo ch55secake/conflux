@@ -3,28 +3,22 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
-	"github.com/ch55secake/conflux/internal/observe"
-	"github.com/ch55secake/conflux/internal/release"
-	"github.com/ch55secake/conflux/internal/tui"
-	"github.com/charmbracelet/x/term"
 	"io"
 	"os"
+	"strings"
 	"time"
+
+	"github.com/ch55secake/conflux/internal/observe"
+	"github.com/ch55secake/conflux/internal/release"
 )
 
 // Set at link time by the release build.
 var version = "dev"
 
 func main() {
-	if interactive(os.Args[1:], term.IsTerminal(os.Stdin.Fd()), term.IsTerminal(os.Stdout.Fd()), os.Getenv("CI") != "" || os.Getenv("GITHUB_ACTIONS") != "") {
-		if e := tui.Run(os.Getenv("CONFLUX_PROJECTS")); e != nil {
-			failure(os.Stderr, e)
-			os.Exit(1)
-		}
-		return
-	}
 	timeout := 2 * time.Minute
 	if len(os.Args) > 1 && (os.Args[1] == "release" || os.Args[1] == "stage" || os.Args[1] == "package" || os.Args[1] == "recover" || os.Args[1] == "publish") {
 		timeout = 30 * time.Minute
@@ -34,99 +28,114 @@ func main() {
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, observe.GitHub(ctx).Observe)
 	os.Exit(code)
 }
-func interactive(args []string, in, out, ci bool) bool { return len(args) == 0 && in && out && !ci }
-func run(ctx context.Context, args []string, out, errOut io.Writer, read func(observe.Config, string) observe.Snapshot) int {
-	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
-		if _, err := fmt.Fprintln(out, "conflux", version); err != nil {
-			return 1
-		}
-		return 0
+
+type reader func(observe.Config, string) observe.Snapshot
+
+func run(ctx context.Context, args []string, out, errOut io.Writer, read reader) int {
+	if len(args) == 0 {
+		args = []string{"help"}
 	}
-	if len(args) > 0 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
-		if help(out) != nil {
-			return 1
-		}
-		return 0
+	if args[0] == "help" && len(args) == 2 {
+		args = []string{args[1], "--help"}
 	}
-	fail := func(e error) int {
-		failure(errOut, e)
-		return 1
-	}
-	if len(args) > 0 && args[0] == "propose" {
-		fs := flag.NewFlagSet("propose", flag.ContinueOnError)
-		fs.SetOutput(errOut)
-		repo := fs.String("repo", os.Getenv("GITHUB_REPOSITORY"), "owner/repository")
-		cargo := fs.Bool("cargo", false, "update the root Cargo package and lockfile")
-		write := fs.Bool("write", false, "write proposed files locally")
-		if err := fs.Parse(args[1:]); err != nil {
-			return fail(err)
+	var err error
+	switch args[0] {
+	case "version", "--version", "-v":
+		_, err = fmt.Fprintln(out, "conflux", version)
+	case "help", "--help", "-h":
+		err = help(out)
+	case "propose":
+		err = propose(ctx, args[1:], out)
+	case "publish":
+		err = publish(ctx, args[1:], out)
+	case "rollback":
+		err = rollback(args[1:], out)
+	case "coordinate":
+		err = coordinate(args[1:], out)
+	case "package":
+		err = packageCommand(ctx, args[1:], out, errOut)
+	case "history":
+		err = history(args[1:], out)
+	case "init":
+		err = initialize(args[1:], out)
+	case "stage":
+		err = stageCommand(ctx, args[1:], out)
+	case "release", "recover":
+		if args[0] == "recover" && onlyHomebrew(args) {
+			return inspect(ctx, args, out, errOut, read)
 		}
-		if fs.NArg() != 0 {
-			return fail(fmt.Errorf("unexpected arguments"))
-		}
-		p, err := release.Propose(ctx, ".", *repo, *cargo, *write)
-		if err != nil {
-			return fail(err)
-		}
-		if err := json.NewEncoder(out).Encode(p); err != nil {
-			return fail(err)
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "publish" {
-		if e := publish(ctx, args[1:], errOut); e != nil {
-			return fail(e)
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "rollback" {
-		if e := rollback(args[1:], out); e != nil {
-			return fail(e)
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "coordinate" {
-		if e := coordinate(args[1:], out); e != nil {
-			return fail(e)
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "package" {
-		if e := packageCommand(ctx, args[1:], errOut); e != nil {
-			return fail(e)
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "history" {
-		if e := history(args[1:], out); e != nil {
-			return fail(e)
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "init" {
-		if e := initialize(args[1:], out); e != nil {
-			return fail(e)
-		}
-		return 0
-	}
-	if len(args) > 0 && (args[0] == "release" || args[0] == "recover" && !onlyHomebrew(args)) {
-		if e := orchestrate(ctx, args, out, errOut); e != nil {
-			return fail(e)
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "stage" {
-		return stageCommand(ctx, args[1:], errOut)
-	}
-	if len(args) == 0 || args[0] != "status" && args[0] != "plan" && args[0] != "verify" && args[0] != "recover" {
-		if len(args) > 0 {
-			failure(errOut, fmt.Errorf("unknown command %q", args[0]))
-		}
-		_ = help(errOut)
+		err = orchestrate(ctx, args, out, errOut)
+	case "status", "plan", "verify":
+		return inspect(ctx, args, out, errOut, read)
+	default:
+		failure(errOut, fmt.Errorf("unknown command %q; run conflux help", args[0]))
 		return 2
 	}
+	return exitCode(err, errOut)
+}
+
+func exitCode(err error, stderr io.Writer) int {
+	if err == nil || errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	failure(stderr, err)
+	if errors.Is(err, errUsage) {
+		return 2
+	}
+	return 1
+}
+
+func propose(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("propose", flag.ContinueOnError)
+	repo := fs.String("repo", os.Getenv("GITHUB_REPOSITORY"), "owner/repository")
+	cargo := fs.Bool("cargo", false, "update the root Cargo package and lockfile")
+	write := fs.Bool("write", false, "write proposed files locally")
+	machine := fs.Bool("json", false, "output JSON")
+	if err := parseFlags(fs, args, out); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("%w: unexpected arguments", errUsage)
+	}
+	p, err := release.Propose(ctx, ".", *repo, *cargo, *write)
+	if err != nil {
+		return err
+	}
+	// The proposal workflow reads JSON from a pipe.
+	if *machine || !terminal(out) {
+		return json.NewEncoder(out).Encode(p)
+	}
+	log := output(out)
+	log.heading("propose", *repo)
+	if p.Base != "" {
+		log.row("·", "Baseline", p.Base)
+	}
+	switch p.Action {
+	case "none":
+		log.row("✓", "Changes", "No releasable changes")
+	case "publish":
+		log.row("✓", "Ready", p.Tag+" matches the committed changelog")
+	case "propose":
+		log.row("→", "Next", p.Tag)
+		action := "would edit"
+		if *write {
+			action = "updated"
+		}
+		for _, file := range p.Files {
+			log.item(action, file)
+		}
+	}
+	if p.Notes != "" {
+		log.line("")
+		for line := range strings.SplitSeq(p.Notes, "\n") {
+			log.line("  %s", label(line))
+		}
+	}
+	return log.err
+}
+
+func inspect(ctx context.Context, args []string, out, errOut io.Writer, read reader) int {
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	fs.SetOutput(errOut)
 	config := fs.String("config", "conflux.toml", "release contract")
 	tag := fs.String("tag", "", "stable release tag")
 	machine := fs.Bool("json", false, "output JSON")
@@ -134,26 +143,31 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	var dry bool
 	var apply bool
 	var tapDir string
+	var all bool
+	if args[0] == "status" {
+		fs.BoolVar(&all, "all", false, "list projects from CONFLUX_PROJECTS")
+	}
 	if args[0] == "recover" {
 		fs.StringVar(&only, "only", "", "distribution target")
 		fs.BoolVar(&dry, "dry-run", false, "preview changes")
 		fs.BoolVar(&apply, "apply", false, "submit a verified tap proposal")
 		fs.StringVar(&tapDir, "tap-checkout", "", "isolated Homebrew tap checkout")
 	}
-	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+	if err := parseFlags(fs, args[1:], out); err != nil {
+		return exitCode(err, errOut)
+	}
+	if args[0] == "status" && (all || fs.NArg() != 0) {
+		return projectStatus(fs, all, *tag, *machine, out, errOut, read)
+	}
+	if fs.NArg() != 0 {
+		failure(errOut, fmt.Errorf("unexpected arguments; run conflux %s --help", args[0]))
 		return 2
 	}
 	if args[0] == "recover" && (dry == apply || apply && tapDir == "" || only != "homebrew" || *tag == "") {
 		failure(errOut, fmt.Errorf("recover requires --tag vX.Y.Z --only homebrew and either --dry-run or --apply --tap-checkout DIR"))
 		return 2
 	}
-	f, e := os.Open(*config)
-	if e != nil {
-		failure(errOut, e)
-		return 2
-	}
-	defer func() { _ = f.Close() }()
-	c, e := observe.Load(f)
+	c, e := loadConfig(*config)
 	if e != nil {
 		failure(errOut, e)
 		return 2
@@ -177,7 +191,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 	if apply && (r.Action == "open_pr" || r.Action == "update_pr") {
 		store, gate, err := tapWriter(ctx, c, s, tapDir)
 		if err != nil {
-			return fail(err)
+			return exitCode(err, errOut)
 		}
 		r, changes = c.RecoverHomebrew(ctx, s, get, store, gate, verified)
 	} else if dry || apply {
@@ -187,12 +201,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read func(ob
 		r = c.Verify(s, get, verified)
 	}
 	if *machine {
-		e = json.NewEncoder(out).Encode(struct {
-			Repository string
-			Snapshot   observe.Snapshot
-			Report     observe.Report
-			Preview    map[string]string `json:",omitempty"`
-		}{c.Repository, s, r, changes})
+		e = json.NewEncoder(out).Encode(inspection{c.Repository, s, r, changes})
 	} else {
 		log.report(c, s, r, dry, changes, start)
 		e = log.err

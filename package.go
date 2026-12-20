@@ -5,17 +5,14 @@ import (
 	"flag"
 	"fmt"
 	"github.com/ch55secake/conflux/internal/backend"
-	"github.com/ch55secake/conflux/internal/observe"
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"time"
 )
 
-func packageCommand(ctx context.Context, args []string, stderr io.Writer) error {
-	if len(args) == 0 {
-		return fmt.Errorf("select a packaging backend")
-	}
+func packageCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	fs := flag.NewFlagSet("package", flag.ContinueOnError)
 	path := fs.String("config", "conflux.toml", "configuration")
 	dest := fs.String("dest", "dist", "empty output path")
@@ -26,12 +23,16 @@ func packageCommand(ctx context.Context, args []string, stderr io.Writer) error 
 	fs.StringVar(&g.Binary, "binary", "", "binary name")
 	fs.StringVar(&g.Main, "main", ".", "main package")
 	fs.StringVar(&g.Prepare, "prepare", "", "make target")
-	if e := fs.Parse(args[1:]); e != nil {
+	name, flags := commandTarget(args)
+	if e := parseFlags(fs, flags, out); e != nil {
 		return e
 	}
-	log := output(stderr)
+	if !slices.Contains([]string{"go", "rust", "swift", "aggregate", "oci"}, name) || fs.NArg() != 0 {
+		return fmt.Errorf("%w: select a packaging backend; run conflux package --help", errUsage)
+	}
+	log := output(out)
 	start := time.Now()
-	if args[0] == "oci" {
+	if name == "oci" {
 		log.row("•", "OCI", "Checking image digests")
 		if err := backend.Copy(ctx, *source, *dest, *apply); err != nil {
 			return err
@@ -41,14 +42,9 @@ func packageCommand(ctx context.Context, args []string, stderr io.Writer) error 
 			message = "Destination image verified"
 		}
 		log.result("✓", good, message, start)
-		return nil
+		return log.err
 	}
-	f, e := os.Open(*path)
-	if e != nil {
-		return e
-	}
-	c, e := observe.Load(f)
-	_ = f.Close()
+	c, e := loadConfig(*path)
 	if e != nil {
 		return e
 	}
@@ -61,8 +57,8 @@ func packageCommand(ctx context.Context, args []string, stderr io.Writer) error 
 		return cmd.Run()
 	}
 	tag := os.Getenv("RELEASE_TAG")
-	log.item("backend", args[0]+" · "+c.Repository+" "+tag)
-	switch args[0] {
+	log.item("backend", name+" · "+c.Repository+" "+tag)
+	switch name {
 	case "rust":
 		e = backend.Rust(ctx, c, tag, *dest, g.Binary, *target, run)
 	case "aggregate":
@@ -71,11 +67,10 @@ func packageCommand(ctx context.Context, args []string, stderr io.Writer) error 
 		e = (backend.Signing{Identity: os.Getenv("CONFLUX_SIGN_IDENTITY"), Profile: os.Getenv("CONFLUX_NOTARY_PROFILE")}).Swift(ctx, g.Binary, tag, *dest, run)
 	case "go":
 		e = g.Package(ctx, c, tag, *dest, run)
-	default:
-		return fmt.Errorf("unsupported packaging backend")
 	}
 	if e == nil {
 		log.item("output", *dest+" · "+elapsed(time.Since(start)))
+		return log.err
 	}
 	return e
 }

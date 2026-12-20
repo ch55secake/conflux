@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"github.com/ch55secake/conflux/internal/ledger"
-	"github.com/ch55secake/conflux/internal/observe"
 	"github.com/ch55secake/conflux/internal/release"
 	"io"
 	"maps"
@@ -23,34 +22,33 @@ func onlyHomebrew(args []string) bool {
 func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) error {
 	start := time.Now()
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	fs.SetOutput(errOut)
 	config := fs.String("config", "conflux.toml", "release configuration")
 	path := fs.String("manifest", "release.json", "one manifest per release")
 	assets := fs.String("assets", "dist", "asset directory")
-	latest := fs.String("latest", "", "last stable version without v")
-	explicit := fs.String("version", "", "explicit higher version")
 	channel := fs.String("channel", "", "stable, beta, canary, development or nightly")
-	from := fs.String("promote", "", "verified source manifest")
-	reuse := fs.Bool("compatible", false, "reuse version-independent artifacts on promotion")
-	tag := fs.String("tag", "", "existing recovery tag")
+	recovery := args[0] == "recover"
+	var latest, explicit, from, tag string
+	var reuse bool
+	if recovery {
+		fs.StringVar(&tag, "tag", "", "existing recovery tag")
+	} else {
+		fs.StringVar(&latest, "latest", "", "last stable version without v")
+		fs.StringVar(&explicit, "version", "", "explicit higher version")
+		fs.StringVar(&from, "promote", "", "verified source manifest")
+		fs.BoolVar(&reuse, "compatible", false, "reuse version-independent artifacts on promotion")
+	}
 	apply := fs.Bool("apply", false, "run local stages")
 	github := fs.Bool("github", false, "include GitHub publication")
-	if e := fs.Parse(args[1:]); e != nil {
+	if e := parseFlags(fs, args[1:], out); e != nil {
 		return e
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("unexpected arguments")
+		return fmt.Errorf("%w: unexpected arguments; run conflux %s --help", errUsage, args[0])
 	}
-	recovery := args[0] == "recover"
-	if recovery && (*tag == "" || *latest != "" || *explicit != "" || *from != "") || !recovery && *tag != "" {
-		return fmt.Errorf("recover requires only an existing tag and manifest")
+	if recovery && tag == "" {
+		return fmt.Errorf("%w: recover requires --tag vX.Y.Z", errUsage)
 	}
-	f, e := os.Open(*config)
-	if e != nil {
-		return e
-	}
-	c, e := observe.Load(f)
-	_ = f.Close()
+	c, e := loadConfig(*config)
 	if e != nil {
 		return e
 	}
@@ -58,15 +56,15 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 	create := errors.Is(e, os.ErrNotExist) && !recovery
 	if create {
 		omit := ""
-		if *explicit != "" {
+		if explicit != "" {
 			if sha, err := exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output(); err == nil {
-				src := release.Source{Dir: ".", Tag: "v" + *explicit, Commit: strings.TrimSpace(string(sha))}
+				src := release.Source{Dir: ".", Tag: "v" + explicit, Commit: strings.TrimSpace(string(sha))}
 				if src.Check(ctx) == nil {
 					omit = src.Tag
 				}
 			}
 		}
-		base, e := release.Baseline(ctx, ".", *latest, omit)
+		base, e := release.Baseline(ctx, ".", latest, omit)
 		if e != nil {
 			return e
 		}
@@ -86,7 +84,7 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 				return e
 			}
 		}
-		v, e := release.Next(base, *explicit, workspace)
+		v, e := release.Next(base, explicit, workspace)
 		if e != nil {
 			return e
 		}
@@ -110,15 +108,15 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 		if *channel != "" {
 			m.Channel = *channel
 		}
-		if *from != "" {
-			src, e := ledger.Read(*from)
+		if from != "" {
+			src, e := ledger.Read(from)
 			if e != nil {
 				return e
 			}
 			if src.Commit != m.Commit || src.Repository != c.Repository {
 				return fmt.Errorf("promotion source mismatch")
 			}
-			m, e = release.Promote(src, *assets, m.Channel, m.Tag, m.Expected, *reuse)
+			m, e = release.Promote(src, *assets, m.Channel, m.Tag, m.Expected, reuse)
 			if e != nil {
 				return e
 			}
@@ -132,7 +130,7 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 	if *channel != "" && m.Channel != *channel || !strings.HasPrefix(m.Tag, "v") || release.Channel(m.Channel, m.Tag[1:]) != nil {
 		return fmt.Errorf("tag and channel disagree")
 	}
-	if m.Repository != c.Repository || recovery && m.Tag != *tag || *explicit != "" && "v"+*explicit != m.Tag {
+	if m.Repository != c.Repository || recovery && m.Tag != tag || explicit != "" && "v"+explicit != m.Tag {
 		return fmt.Errorf("manifest identity mismatch")
 	}
 	if recovery {
@@ -142,16 +140,16 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 	}
 	log := output(errOut)
 	if terminal(out) {
-		header := output(out)
-		header.heading(args[0], m.Repository+"  "+m.Tag)
-		header.item("commit", m.Commit)
-		header.item("channel", m.Channel+" · "+m.Builder)
+		log = output(out)
+		log.heading(args[0], m.Repository+"  "+m.Tag)
+		log.item("commit", m.Commit)
+		log.item("channel", m.Channel+" · "+m.Builder)
 		if !*apply {
-			header.item("manifest", *path)
-			header.result("→", info, "Preview only. Add --apply to run the stages", start)
+			log.item("manifest", *path)
+			log.result("→", info, "Preview only. Add --apply to run the stages", start)
 		}
-		if header.err != nil {
-			return header.err
+		if log.err != nil {
+			return log.err
 		}
 	} else {
 		// scripts/release-source.sh reads these three fields from stdout.
@@ -197,5 +195,5 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 		message = m.Tag + " published on GitHub"
 	}
 	log.result("✓", good, message, start)
-	return nil
+	return log.err
 }

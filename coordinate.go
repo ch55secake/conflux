@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"github.com/ch55secake/conflux/internal/ledger"
 	"github.com/pelletier/go-toml/v2"
@@ -10,10 +11,15 @@ import (
 )
 
 func coordinate(args []string, out io.Writer) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: conflux coordinate projects.toml")
+	fs := flag.NewFlagSet("coordinate", flag.ContinueOnError)
+	machine := fs.Bool("json", false, "output JSON")
+	if err := parseFlags(fs, args, out); err != nil {
+		return err
 	}
-	f, e := os.Open(args[0])
+	if fs.NArg() != 1 {
+		return fmt.Errorf("%w: conflux coordinate projects.toml", errUsage)
+	}
+	f, e := os.Open(fs.Arg(0))
 	if e != nil {
 		return e
 	}
@@ -26,5 +32,14 @@ func coordinate(args []string, out io.Writer) error {
 	if e != nil {
 		return e
 	}
-	return json.NewEncoder(out).Encode(order)
+	if *machine || !terminal(out) {
+		return json.NewEncoder(out).Encode(order)
+	}
+	log := output(out)
+	log.heading("coordinate", "Release order")
+	marks := map[string]string{"published": "✓", "ready": "•", "blocked": "!", "failed": "✗"}
+	for i, decision := range order {
+		log.row(marks[decision.State], fmt.Sprintf("%d. %s", i+1, decision.State), label(decision.Repository+" "+decision.Tag))
+	}
+	return log.err
 }

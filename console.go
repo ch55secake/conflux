@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -102,29 +103,96 @@ func failure(w io.Writer, err error) {
 	c.line("  %s  %s", c.paint(bad, "✗ error"), label(err.Error()))
 }
 
+var commands = []struct{ name, syntax, description string }{
+	{"status", "[flags] [project ...]", "Compare GitHub releases, assets and Homebrew versions"},
+	{"plan", "[flags]", "Show the next distribution step"},
+	{"verify", "[flags]", "Download and hash every release asset"},
+	{"history", "[flags] [manifest ...]", "List recorded release stages, newest first"},
+	{"init", "[flags]", "Create a conflux.toml for this project"},
+	{"propose", "[flags]", "Plan a release PR from Conventional Commits"},
+	{"release", "[flags]", "Preview the next version or run the release with --apply"},
+	{"package", "<go|rust|swift|aggregate|oci> [flags]", "Build release archives or copy an OCI image"},
+	{"publish", "--repo OWNER/REPO --tag TAG --commit SHA [flags]", "Check finished assets or publish them to a pinned tag"},
+	{"recover", "--tag TAG [flags]", "Resume a release or repair Homebrew distribution"},
+	{"stage", "<prepare|build|package|verify|publish> [flags] [-- command]", "Run one stage from a release manifest"},
+	{"coordinate", "[flags] projects.toml", "Plan releases in dependency order"},
+	{"rollback", "[flags] current.json prior.json", "Plan a rollback to an earlier release"},
+}
+
 func help(w io.Writer) error {
 	c := output(w)
 	c.heading("", "Publish GitHub releases and track Homebrew updates")
-	c.line("  %s  conflux [command] [options]", c.paint(bold, "Usage"))
-	c.line("         Run without arguments to open the dashboard.")
-	c.line("\n  %s", c.paint(info, "Inspect"))
-	c.line("    status      Compare GitHub, checksums and Homebrew")
-	c.line("    plan        Show the next distribution step")
-	c.line("    verify      Download and hash every release asset")
-	c.line("    history     Browse recorded release stages")
-	c.line("\n  %s", c.paint(info, "Ship"))
-	c.line("    init        Set up conflux.toml for this project")
-	c.line("    release     Preview a version or run the release with --apply")
-	c.line("    propose     Plan a release PR from conventional commits")
-	c.line("    recover     Resume a release or repair Homebrew distribution")
-	c.line("    stage       Run one stage from a release manifest")
-	c.line("    package     Package Go, Rust, Swift or OCI artifacts")
-	c.line("    publish     Check a native build or publish it to a pinned tag")
-	c.line("    coordinate  Plan releases across dependencies")
-	c.line("    rollback    Plan a rollback to an earlier release")
+	c.line("  %s  conflux <command> [flags]", c.paint(bold, "Usage"))
+	for _, cmd := range commands {
+		switch cmd.name {
+		case "status":
+			c.line("\n  %s", c.paint(info, "Inspect"))
+		case "init":
+			c.line("\n  %s", c.paint(info, "Ship"))
+		}
+		c.line("    %s %s", c.paint(bold, fmt.Sprintf("%-11s", cmd.name)), cmd.description)
+	}
+	c.line("\n  %s", c.paint(info, "Flags"))
+	c.line("    %s     Show help", c.paint(bold, "-h, --help"))
+	c.line("    %s  Print the installed version", c.paint(bold, "-v, --version"))
 	c.line("\n  %s", c.paint(info, "Examples"))
-	c.line("    conflux plan --config conflux.toml")
-	c.line("    conflux verify --tag v1.0.0 --json")
-	c.line("    conflux recover --tag v1.0.0 --only homebrew --dry-run")
+	c.line("    %s", c.paint(bold, "conflux status"))
+	c.line("    %s . ../another-project", c.paint(bold, "conflux status"))
+	c.line("    %s --tag v1.0.0 --json", c.paint(bold, "conflux verify"))
+	c.line("    %s --tag v1.0.0 --only homebrew --dry-run", c.paint(bold, "conflux recover"))
+	c.line("\n  Run %s for command details.", c.paint(bold, "conflux <command> --help"))
 	return c.err
+}
+
+var errUsage = fmt.Errorf("invalid usage")
+
+func commandTarget(args []string) (string, []string) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return "", args
+	}
+	return args[0], args[1:]
+}
+
+// Keep flag's diagnostics out of stdout and handle help before running any work.
+func parseFlags(fs *flag.FlagSet, args []string, out io.Writer) error {
+	fs.SetOutput(io.Discard)
+	err := fs.Parse(args)
+	if err == nil {
+		return nil
+	}
+	if err != flag.ErrHelp {
+		return fmt.Errorf("%w: %v; run conflux %s --help", errUsage, err, fs.Name())
+	}
+	c := output(out)
+	for _, cmd := range commands {
+		if cmd.name == fs.Name() {
+			c.heading(cmd.name, cmd.description)
+			c.line("  %s  conflux %s %s", c.paint(bold, "Usage"), cmd.name, cmd.syntax)
+			break
+		}
+	}
+	switch fs.Name() {
+	case "status":
+		c.line("\n  Pass directories or TOML files for a summary table. Put flags before paths.")
+	case "recover":
+		c.line("         conflux recover --tag TAG --only homebrew --dry-run [--json]")
+		c.line("         conflux recover --tag TAG --only homebrew --apply --tap-checkout DIR")
+		if fs.Lookup("only") == nil {
+			c.line("\n  Run conflux recover --only homebrew --help for tap repair flags.")
+		}
+	}
+	c.line("\n  %s", c.paint(info, "Flags"))
+	fs.VisitAll(func(f *flag.Flag) {
+		arg, usage := flag.UnquoteUsage(f)
+		name := strings.TrimSpace("--" + f.Name + " " + arg)
+		if f.DefValue != "" && f.DefValue != "false" {
+			usage += c.paint(dim, " (default "+label(f.DefValue)+")")
+		}
+		c.line("    %s %s", c.paint(bold, fmt.Sprintf("%-24s", name)), usage)
+	})
+	c.line("    %s Show help", c.paint(bold, fmt.Sprintf("%-24s", "-h, --help")))
+	if c.err != nil {
+		return c.err
+	}
+	return flag.ErrHelp
 }

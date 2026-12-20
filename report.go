@@ -87,9 +87,9 @@ func (c *console) report(cfg observe.Config, s observe.Snapshot, r observe.Repor
 	if cfg.Homebrew.Tap != "" {
 		switch r.Distribution {
 		case "already_current":
-			c.row("✓", "Homebrew", label(s.Tap.Tag)+"  up to date")
+			c.row("✓", "Homebrew", c.paint(good, label(s.Tap.Tag))+"  up to date")
 		case "pending_distribution":
-			c.row("!", "Homebrew", label(s.Tap.Tag)+"  update pending")
+			c.row("!", "Homebrew", c.paint(warn, label(s.Tap.Tag))+"  update pending")
 		case "superseded":
 			c.row("·", "Homebrew", label(s.Tap.Tag)+"  newer release available")
 		default:
@@ -113,9 +113,14 @@ func (c *console) report(cfg observe.Config, s observe.Snapshot, r observe.Repor
 			c.line("%s", strings.TrimSuffix(changes[path], "\n"))
 		}
 	}
+	mark, style, text := nextStep(s, r)
+	c.result(mark, style, text, start)
+}
+
+func nextStep(s observe.Snapshot, r observe.Report) (string, string, string) {
 	switch r.Action {
 	case "blocked":
-		c.result("✗", bad, "Blocked: "+r.Reason, start)
+		return "✗", bad, "Blocked: " + r.Reason
 	case "wait":
 		next := fmt.Sprintf("Wait for Homebrew PR #%d to merge", s.PR)
 		if strings.HasPrefix(r.Reason, "batch due ") {
@@ -123,11 +128,11 @@ func (c *console) report(cfg observe.Config, s observe.Snapshot, r observe.Repor
 		} else if r.Reason != "" {
 			next = "Wait for " + r.Reason + " to merge"
 		}
-		c.result("→", warn, next, start)
+		return "→", warn, next
 	case "open_pr":
-		c.result("→", warn, "Open a Homebrew PR for "+s.Tag, start)
+		return "→", warn, "Open a Homebrew PR for " + s.Tag
 	case "update_pr":
-		c.result("→", warn, fmt.Sprintf("Update Homebrew PR #%d to %s", s.PR, s.Tag), start)
+		return "→", warn, fmt.Sprintf("Update Homebrew PR #%d to %s", s.PR, s.Tag)
 	default:
 		text := "No action needed"
 		if r.Distribution == "superseded" {
@@ -135,6 +140,6 @@ func (c *console) report(cfg observe.Config, s observe.Snapshot, r observe.Repor
 		} else if r.Integrity == "verified" {
 			text = "Release verified"
 		}
-		c.result("✓", good, text, start)
+		return "✓", good, text
 	}
 }

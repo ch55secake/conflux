@@ -16,7 +16,7 @@ import (
 // Batch discovery, tag history and Actions metadata by owner rather than
 // spawning a gh process for every workflow, repository and release.
 const repositories = `{
-  repositories(first: 100, after: $cursor, isArchived: false, ownerAffiliations: $affiliations) {
+  repositories(first: 20, after: $cursor, isArchived: false, ownerAffiliations: $affiliations) {
     pageInfo { hasNextPage endCursor }
     nodes {
       nameWithOwner

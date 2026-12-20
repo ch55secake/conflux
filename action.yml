@@ -1,4 +1,4 @@
-name: Publish with Conflux
+name: publish-with-conflux
 description: Validate a native build, then publish an immutable GitHub release through a verified draft
 inputs:
   setup-only:

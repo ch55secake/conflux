@@ -63,8 +63,8 @@ workflow = "production.yml"
 pin = "environments/production/release.json"
 ```
 
-Name Actions runs `Conflux production apply`, `Conflux production plan` or
-`Conflux production drift`. Only declare success after checking the deployed
+Name Actions runs `conflux-production-apply`, `conflux-production-plan` or
+`conflux-production-drift`. Only declare success after checking the deployed
 image and service health. `conflux deployments --json` and the overview read
 the last 100 default-branch runs. The pin (`version` and `digest`) comes from
 the successful apply's commit. A failed attempt or drift check does not replace

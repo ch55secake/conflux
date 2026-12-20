@@ -1,4 +1,4 @@
-name: Izanami
+name: izanami
 on:
   pull_request:
   push:

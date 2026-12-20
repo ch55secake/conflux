@@ -85,7 +85,7 @@ func TestHelp(t *testing.T) {
 		}
 		return out.String()
 	}
-	root := helpText()
+	root := helpText("help")
 	if root != helpText("--help") || !strings.Contains(root, "conflux status") {
 		t.Fatal(root)
 	}

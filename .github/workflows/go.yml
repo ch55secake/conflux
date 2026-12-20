@@ -1,4 +1,4 @@
-name: Go release
+name: go-release
 on:
   workflow_call:
     inputs:

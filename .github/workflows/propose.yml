@@ -1,4 +1,4 @@
-name: Conflux release proposal
+name: conflux-release-proposal
 on:
   workflow_call:
     inputs:

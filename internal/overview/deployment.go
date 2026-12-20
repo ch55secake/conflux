@@ -38,7 +38,7 @@ func (d *Deployment) observe(w workflowRun) {
 		r.DurationSeconds = int64(w.Updated.Sub(w.Created).Seconds())
 	}
 	switch w.Title {
-	case "Conflux " + d.Environment + " apply":
+	case "conflux-" + d.Environment + "-apply", "Conflux " + d.Environment + " apply":
 		if w.Event != "push" && w.Event != "workflow_dispatch" {
 			return
 		}
@@ -49,7 +49,7 @@ func (d *Deployment) observe(w workflowRun) {
 			d.Applied = r
 			d.Revision = w.SHA
 		}
-	case "Conflux " + d.Environment + " drift":
+	case "conflux-" + d.Environment + "-drift", "Conflux " + d.Environment + " drift":
 		if (w.Event == "schedule" || w.Event == "workflow_dispatch") && (d.Drift == nil || w.Created.After(d.Drift.CreatedAt)) {
 			d.Drift = r
 		}

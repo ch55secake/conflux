@@ -1,4 +1,4 @@
-name: Conflux
+name: conflux
 on:
   workflow_call:
     inputs:

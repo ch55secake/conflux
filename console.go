@@ -130,16 +130,16 @@ func help(w io.Writer) error {
 		case "init":
 			c.line("\n  %s", c.paint(info, "Ship"))
 		}
-		c.line("    %-11s %s", cmd.name, cmd.description)
+		c.line("    %s %s", c.paint(bold, fmt.Sprintf("%-11s", cmd.name)), cmd.description)
 	}
 	c.line("\n  %s", c.paint(info, "Flags"))
-	c.line("    -h, --help     Show help")
-	c.line("    -v, --version  Print the installed version")
+	c.line("    %s     Show help", c.paint(bold, "-h, --help"))
+	c.line("    %s  Print the installed version", c.paint(bold, "-v, --version"))
 	c.line("\n  %s", c.paint(info, "Examples"))
-	c.line("    conflux status")
-	c.line("    conflux status . ../another-project")
-	c.line("    conflux verify --tag v1.0.0 --json")
-	c.line("    conflux recover --tag v1.0.0 --only homebrew --dry-run")
+	c.line("    %s", c.paint(bold, "conflux status"))
+	c.line("    %s . ../another-project", c.paint(bold, "conflux status"))
+	c.line("    %s --tag v1.0.0 --json", c.paint(bold, "conflux verify"))
+	c.line("    %s --tag v1.0.0 --only homebrew --dry-run", c.paint(bold, "conflux recover"))
 	c.line("\n  Run %s for command details.", c.paint(bold, "conflux <command> --help"))
 	return c.err
 }
@@ -186,11 +186,11 @@ func parseFlags(fs *flag.FlagSet, args []string, out io.Writer) error {
 		arg, usage := flag.UnquoteUsage(f)
 		name := strings.TrimSpace("--" + f.Name + " " + arg)
 		if f.DefValue != "" && f.DefValue != "false" {
-			usage += " (default " + label(f.DefValue) + ")"
+			usage += c.paint(dim, " (default "+label(f.DefValue)+")")
 		}
-		c.line("    %-24s %s", name, usage)
+		c.line("    %s %s", c.paint(bold, fmt.Sprintf("%-24s", name)), usage)
 	})
-	c.line("    %-24s Show help", "-h, --help")
+	c.line("    %s Show help", c.paint(bold, fmt.Sprintf("%-24s", "-h, --help")))
 	if c.err != nil {
 		return c.err
 	}

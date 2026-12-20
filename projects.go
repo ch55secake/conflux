@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"text/tabwriter"
 
 	"github.com/ch55secake/conflux/internal/observe"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type inspection struct {
@@ -105,23 +105,57 @@ func projectStatus(fs *flag.FlagSet, all bool, tag string, machine bool, out, st
 }
 
 func projectTable(out io.Writer, rows []inspection) error {
-	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	log := output(table)
-	log.line("REPOSITORY\tGITHUB\tASSETS\tHOMEBREW\tNEXT")
+	log := output(out)
+	type line [5]string
+	table := []line{{"REPOSITORY", "GITHUB", "ASSETS", "HOMEBREW", "NEXT"}}
+	for i, title := range table[0] {
+		table[0][i] = log.paint(info, title)
+	}
 	for _, row := range rows {
 		s, r := row.Snapshot, row.Report
-		tag, tap := s.Tag, s.Tap.Tag
+		tag, tap := label(s.Tag), label(s.Tap.Tag)
 		if !s.Published {
-			tag = "unknown"
+			tag = log.paint(dim, "unknown")
 		}
-		if tap == "" {
-			tap = "-"
+		switch r.Distribution {
+		case "already_current":
+			tap = log.paint(good, tap)
+		case "pending_distribution":
+			tap = log.paint(warn, tap)
+		case "not_configured":
+			tap = log.paint(dim, "-")
+		case "unknown":
+			if tap == "" {
+				tap = "unknown"
+			}
+			tap = log.paint(dim, tap)
 		}
-		_, _, next := nextStep(s, r)
-		log.line("%s\t%s\t%s\t%s\t%s", label(row.Repository), label(tag), r.Integrity, label(tap), label(next))
+		assets := r.Integrity
+		switch assets {
+		case "failed":
+			assets = log.paint(bad, assets)
+		case "unknown":
+			assets = log.paint(dim, assets)
+		}
+		mark, style, next := nextStep(s, r)
+		table = append(table, line{
+			log.paint(bold, label(row.Repository)), tag, assets, tap,
+			log.paint(style, mark+" "+label(next)),
+		})
 	}
-	if log.err != nil {
-		return log.err
+
+	// Measure visible cells so ANSI escapes never shift a column.
+	for col := 0; col < len(table[0])-1; col++ {
+		width := 0
+		for _, cells := range table {
+			width = max(width, ansi.StringWidth(cells[col]))
+		}
+		for i := range table {
+			table[i][col] += strings.Repeat(" ", width-ansi.StringWidth(table[i][col]))
+		}
 	}
-	return table.Flush()
+	for _, cells := range table {
+		log.line("%s", strings.Join(cells[:], "  "))
+	}
+	return log.err
 }

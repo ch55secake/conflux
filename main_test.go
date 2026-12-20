@@ -150,3 +150,36 @@ func TestProjectStatus(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestStatusTableColor(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("CLICOLOR_FORCE", "1")
+	t.Setenv("NO_COLOR", "")
+	s := observe.Snapshot{Published: true, Tag: "v1.2.3", Tap: observe.Package{Tag: "v1.2.3"}}
+	rows := []inspection{
+		{Repository: "a/cli", Snapshot: s, Report: observe.Report{Integrity: "consistent", Distribution: "already_current", Action: "none"}},
+		{Repository: "org/longer-name", Snapshot: s, Report: observe.Report{Integrity: "consistent", Distribution: "pending_distribution", Action: "open_pr"}},
+		{Repository: "b/tool", Report: observe.Report{Integrity: "unknown", Distribution: "unknown", Action: "blocked", Reason: "offline"}},
+	}
+	var out bytes.Buffer
+	if err := projectTable(&out, rows); err != nil {
+		t.Fatal(err)
+	}
+	colored := out.String()
+	for _, cue := range []string{"\x1b[1;32m✓", "\x1b[1;33m→", "\x1b[1;31m✗"} {
+		if !strings.Contains(colored, cue) {
+			t.Fatalf("missing %q in %q", cue, colored)
+		}
+	}
+	t.Setenv("NO_COLOR", "1")
+	out.Reset()
+	if err := projectTable(&out, rows); err != nil || out.String() != ansi.Strip(colored) {
+		t.Fatalf("color changed the layout: %v\n%q\n%q", err, colored, out.String())
+	}
+	lines := strings.Split(out.String(), "\n")
+	for i, mark := range []string{"✓", "→", "✗"} {
+		if strings.Index(lines[i+1], mark) != strings.Index(lines[0], "NEXT") {
+			t.Fatal(out.String())
+		}
+	}
+}

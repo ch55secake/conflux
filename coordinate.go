@@ -37,8 +37,9 @@ func coordinate(args []string, out io.Writer) error {
 	}
 	log := output(out)
 	log.heading("coordinate", "Release order")
+	marks := map[string]string{"published": "✓", "ready": "•", "blocked": "!", "failed": "✗"}
 	for i, decision := range order {
-		log.row("·", fmt.Sprintf("%d. %s", i+1, decision.State), label(decision.Repository+" "+decision.Tag))
+		log.row(marks[decision.State], fmt.Sprintf("%d. %s", i+1, decision.State), label(decision.Repository+" "+decision.Tag))
 	}
 	return log.err
 }

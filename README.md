@@ -61,9 +61,9 @@ The three Conflux commands are read-only. `status` compares GitHub’s digests w
 ```console
 $ conflux status examples/nova examples/helios examples/caelum
 REPOSITORY         GITHUB    ASSETS      HOMEBREW  NEXT
-ch55secake/nova    v1.0.31   consistent  v1.0.31   No action needed
-ch55secake/helios  v0.1.9    consistent  v0.1.9    No action needed
-caelurium/caelum   v0.1.326  consistent  v0.1.326  No action needed
+ch55secake/nova    v1.0.31   consistent  v1.0.31   ✓ No action needed
+ch55secake/helios  v0.1.9    consistent  v0.1.9    ✓ No action needed
+caelurium/caelum   v0.1.327  consistent  v0.1.326  → Wait for Homebrew PR #331 to merge
 ```
 
 Pass `--json` before the paths for scripts, or set `CONFLUX_PROJECTS` and run `conflux status --all` to reuse a [saved list](docs/usage.md#check-several-projects).

@@ -87,9 +87,9 @@ func (c *console) report(cfg observe.Config, s observe.Snapshot, r observe.Repor
 	if cfg.Homebrew.Tap != "" {
 		switch r.Distribution {
 		case "already_current":
-			c.row("✓", "Homebrew", label(s.Tap.Tag)+"  up to date")
+			c.row("✓", "Homebrew", c.paint(good, label(s.Tap.Tag))+"  up to date")
 		case "pending_distribution":
-			c.row("!", "Homebrew", label(s.Tap.Tag)+"  update pending")
+			c.row("!", "Homebrew", c.paint(warn, label(s.Tap.Tag))+"  update pending")
 		case "superseded":
 			c.row("·", "Homebrew", label(s.Tap.Tag)+"  newer release available")
 		default:

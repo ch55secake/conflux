@@ -104,6 +104,7 @@ func failure(w io.Writer, err error) {
 }
 
 var commands = []struct{ name, syntax, description string }{
+	{"releases", "[flags]", "List the latest releases across your GitHub projects"},
 	{"status", "[flags] [project ...]", "Compare GitHub releases, assets and Homebrew versions"},
 	{"plan", "[flags]", "Show the next distribution step"},
 	{"verify", "[flags]", "Download and hash every release asset"},
@@ -122,10 +123,11 @@ var commands = []struct{ name, syntax, description string }{
 func help(w io.Writer) error {
 	c := output(w)
 	c.heading("", "Publish GitHub releases and track Homebrew updates")
-	c.line("  %s  conflux <command> [flags]", c.paint(bold, "Usage"))
+	c.line("  %s  conflux [command] [flags]", c.paint(bold, "Usage"))
+	c.line("         Run conflux on its own for the release overview.")
 	for _, cmd := range commands {
 		switch cmd.name {
-		case "status":
+		case "releases":
 			c.line("\n  %s", c.paint(info, "Inspect"))
 		case "init":
 			c.line("\n  %s", c.paint(info, "Ship"))
@@ -136,6 +138,7 @@ func help(w io.Writer) error {
 	c.line("    %s     Show help", c.paint(bold, "-h, --help"))
 	c.line("    %s  Print the installed version", c.paint(bold, "-v, --version"))
 	c.line("\n  %s", c.paint(info, "Examples"))
+	c.line("    %s --owner my-org", c.paint(bold, "conflux releases"))
 	c.line("    %s", c.paint(bold, "conflux status"))
 	c.line("    %s . ../another-project", c.paint(bold, "conflux status"))
 	c.line("    %s --tag v1.0.0 --json", c.paint(bold, "conflux verify"))
@@ -172,8 +175,11 @@ func parseFlags(fs *flag.FlagSet, args []string, out io.Writer) error {
 		}
 	}
 	switch fs.Name() {
+	case "releases":
+		c.line("\n  Scans your GitHub repositories and organizations using gh. No checkout required.")
 	case "status":
-		c.line("\n  Pass directories or TOML files for a summary table. Put flags before paths.")
+		c.line("\n  Without a local conflux.toml, show the GitHub release overview.")
+		c.line("  Pass directories or TOML files for a summary table. Put flags before paths.")
 	case "recover":
 		c.line("         conflux recover --tag TAG --only homebrew --dry-run [--json]")
 		c.line("         conflux recover --tag TAG --only homebrew --apply --tap-checkout DIR")

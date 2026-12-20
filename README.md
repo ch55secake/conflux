@@ -2,9 +2,33 @@
 
 **Find out what shipped, what’s still pending, and what to do next.**
 
-Conflux is a CLI for publishing GitHub releases and tracking them through Homebrew. Compare what you shipped with what users can install, verify the downloads, and fix a stalled tap update without rebuilding or bumping the version.
+Conflux is a CLI for tracking releases across your GitHub projects, publishing new versions and checking what users can install through Homebrew.
 
 [Download Conflux](https://github.com/ch55secake/conflux/releases/latest) · [Try the examples](examples) · [Migrate a project](docs/migration.md) · [CLI guide](docs/usage.md)
+
+## See your releases
+
+Install with Homebrew on macOS or Linux, then sign in with the GitHub CLI:
+
+```sh
+brew install ch55secake/tap/conflux
+gh auth login
+conflux
+```
+
+Run `conflux` from any directory to see the latest stable release for each Conflux project in your GitHub account and organizations. No local checkout or project list is required.
+
+```console
+$ conflux
+  ◆ conflux releases  GitHub · newest first
+
+REPOSITORY              TAG      PUBLISHED (UTC)   AGE  DURATION  RELEASE RUN
+ch55secake/conflux      v1.0.4   2026-12-20 00:51  22m  2m57s     ✓ Success
+ch55secake/evanescent   v0.9.0   2026-12-19 22:21  2h   39m58s    ✓ Success
+ch55secake/tachyon      v1.4.0   2026-12-19 22:12  3h   3m30s     ✓ Success
+```
+
+Use `conflux releases --owner my-org` to narrow the list, `conflux --json` for timestamps and links, or `conflux --help` for all commands. See [release discovery](docs/usage.md#release-overview) and [other installation options](docs/usage.md#installation).
 
 ## Did the release reach Homebrew?
 
@@ -32,17 +56,9 @@ $ conflux plan --config examples/caelum/conflux.toml
 | An archive is missing or a digest disagrees | Stop and inspect the release before distributing it. |
 | GitHub is unavailable or the evidence changed mid-check | Refresh. Missing information is reported as unknown. |
 
-## Try it in a minute
+## Inspect a project
 
-Install with Homebrew on macOS or Linux, then sign in with the GitHub CLI:
-
-```sh
-brew install ch55secake/tap/conflux
-gh auth login
-conflux
-```
-
-`conflux` prints the command list and exits. Run `conflux status --help` for flags or see [other installation options](docs/usage.md#installation).
+`conflux status` shows the detailed release report in a directory with `conflux.toml`. Elsewhere it shows the release overview.
 
 Try Nova’s live release using the example configuration:
 

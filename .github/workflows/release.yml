@@ -24,6 +24,8 @@ jobs:
   release:
     needs: check
     runs-on: ubuntu-latest
+    outputs:
+      superseded: ${{ steps.publish.outputs.superseded }}
     permissions:
       contents: write
     steps:
@@ -87,3 +89,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.source.outputs.version }}
         run: bin/conflux verify --tag "$TAG"
+
+  homebrew:
+    needs: release
+    if: needs.release.outputs.superseded != 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Request a Homebrew formula update
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::notice::The tap will pick up the latest release on its schedule. Set HOMEBREW_TAP_TOKEN with Actions write access to ch55secake/homebrew-tap for immediate updates."
+            exit 0
+          fi
+          gh workflow run update-conflux.yml --repo ch55secake/homebrew-tap --ref main

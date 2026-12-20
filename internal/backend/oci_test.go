@@ -26,6 +26,24 @@ func TestLocalRegistry(t *testing.T) {
 		t.Fatal(e)
 	}
 	src, dst := host+"/source@"+hash.String(), host+"/target@"+hash.String()
+	stable := tag.Context().Tag("v1.2.3")
+	if err := Tag(t.Context(), src, "v1.2.3", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Get(stable); err == nil {
+		t.Fatal("preview wrote tag")
+	}
+	for range 2 {
+		if err := Tag(t.Context(), src, "v1.2.3", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if Tag(t.Context(), src, "latest", true) == nil || Tag(t.Context(), host+"/source@sha256:"+strings.Repeat("0", 64), "v1.2.3", true) == nil {
+		t.Fatal("accepted mutable tag or digest conflict")
+	}
+	if got, err := remote.Get(stable); err != nil || got.Digest != hash {
+		t.Fatal("changed manifest", err)
+	}
 	if Copy(t.Context(), src, host+"/target@sha256:"+strings.Repeat("0", 64), true) == nil {
 		t.Fatal("digest drift")
 	}

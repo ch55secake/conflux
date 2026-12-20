@@ -105,6 +105,7 @@ func failure(w io.Writer, err error) {
 
 var commands = []struct{ name, syntax, description string }{
 	{"releases", "[flags]", "List the latest releases across your GitHub projects"},
+	{"deployments", "[flags]", "Show verified applies, image pins and drift checks"},
 	{"status", "[flags] [project ...]", "Compare GitHub releases, assets and Homebrew versions"},
 	{"plan", "[flags]", "Show the next distribution step"},
 	{"verify", "[flags]", "Download and hash every release asset"},

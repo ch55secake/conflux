@@ -12,6 +12,7 @@ import (
 )
 
 type Project struct {
+	Deployment     *Deployment `json:",omitempty"`
 	Repository     string
 	Tag            string    `json:",omitempty"`
 	PublishedAt    time.Time `json:",omitzero"`
@@ -52,8 +53,10 @@ type checks struct {
 type repository struct {
 	NameWithOwner    string
 	Config           struct{ Text string }
+	Deployment       struct{ Text string }
 	Head             workflows
 	DefaultBranchRef struct {
+		Name   string
 		Target struct{ CheckSuites checks }
 	}
 	LatestRelease struct {

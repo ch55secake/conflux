@@ -2,6 +2,15 @@
 
 ## Installation
 
+With Homebrew on macOS or Linux:
+
+```sh
+brew install ch55secake/tap/conflux
+gh auth login
+```
+
+### Download an archive
+
 The [latest release](https://github.com/ch55secake/conflux/releases/latest) includes four archives: `darwin` for macOS or `linux`, each for `amd64` (Intel or AMD) and `arm64` (including Apple Silicon).
 
 With the [GitHub CLI](https://cli.github.com/) installed and authenticated, download and verify the archive for your machine:
@@ -35,6 +44,8 @@ To build from source with Go 1.26.5 or newer, run `go build -o bin/conflux .` at
 
 ## Inspect and plan
 
+Run `conflux` for the command list and `conflux help status` or `conflux status --help` for command flags. Help and results go to stdout. Invocation errors go to stderr.
+
 Commands use `conflux.toml` in the working directory unless you pass `--config`. With no `--tag`, the reader selects GitHub’s latest stable release. Use an explicit tag to investigate an earlier release.
 
 ```sh
@@ -48,21 +59,20 @@ conflux history --stage verify --json releases/*.json
 
 `verify` shows each file and its SHA-256 prefix after checking the full digest. Use `--json` for full digests and stable status fields. Human-readable output uses color in terminals and GitHub Actions. Set `NO_COLOR=1` to disable color or `CLICOLOR_FORCE=1` to enable it in other logs.
 
-## Terminal controls
+## Check several projects
 
-`CONFLUX_PROJECTS` accepts a colon-separated list of directories or configuration paths on macOS and Linux. History reads `release.json` and `releases/*.json` beside each config.
+Pass directories containing `conflux.toml` or paths to individual configuration files. Put flags before the paths. For a saved list, set `CONFLUX_PROJECTS` to colon-separated paths on macOS or Linux.
 
-| Keys | Action |
-| --- | --- |
-| ↑/↓ or j/k | Select a repository |
-| Tab / Shift+Tab | Cycle through views |
-| Page Up / Page Down | Scroll the current view |
-| r / q | Refresh / quit |
-| v / b | Verify remote bytes / preview Homebrew recovery |
-| L / R | Prepare a local patch release / resume local stages |
-| y / Esc | Confirm / cancel |
+```sh
+conflux status examples/nova examples/helios/conflux.toml
+export CONFLUX_PROJECTS=examples/nova:examples/helios:examples/caelum
+conflux status --all
+conflux status --all --json | jq '.[] | {Repository, action: .Report.Action}'
+```
 
-Local release actions require a matching Git origin and push permission. The dashboard records operations under `conflux/actions.jsonl` in the user configuration directory. Publication is an explicit CLI or workflow operation.
+The table and JSON array follow the requested order. If any release is blocked, Conflux prints all results and exits with 1. Only `--all` reads `CONFLUX_PROJECTS`. `conflux status --json` still returns a single object for the current project.
+
+Use `conflux history` to read `release.json` or pass manifest paths explicitly, for example `conflux history releases/*.json`. `propose`, `coordinate` and `rollback` print summaries in a terminal and JSON when piped or redirected. Use `--json` to request JSON in a terminal too.
 
 ## Release and resume
 
@@ -78,7 +88,7 @@ conflux recover --tag v1.0.1 --apply    # Resume that tag from release.json
 
 Keep one manifest per version. Use `--manifest` to select its path and `--assets` for the output directory (default `dist`). Keep the manifest outside the asset directory. Add `--github` for publication with `GH_TOKEN` and a remote lightweight tag at the pinned commit.
 
-Release progress goes to stderr. When you capture `conflux release` in a script, stdout still contains the repository, tag and full commit on one line. A retry marks completed stages with `↷` and runs only the remaining work.
+In a terminal, release progress appears on stdout. When you capture `conflux release` in a script, stdout contains the repository, tag and full commit on one line and progress goes to stderr. A retry marks completed stages with `↷` and runs only the remaining work.
 
 For a schema-1 manifest with known output hashes, run individual stages in a disposable checkout: `conflux stage prepare`, `conflux stage build -- make build`, `conflux stage package -- make package`, then `conflux stage verify`. Preparation creates a local tag and recovery ref.
 

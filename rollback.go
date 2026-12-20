@@ -7,16 +7,18 @@ import (
 	"github.com/ch55secake/conflux/internal/ledger"
 	"github.com/ch55secake/conflux/internal/release"
 	"io"
+	"strings"
 )
 
 func rollback(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("rollback", flag.ContinueOnError)
 	dist := fs.Bool("distribution-only", false, "plan same-tag recovery")
-	if e := fs.Parse(args); e != nil {
+	machine := fs.Bool("json", false, "output JSON")
+	if e := parseFlags(fs, args, out); e != nil {
 		return e
 	}
 	if fs.NArg() != 2 {
-		return fmt.Errorf("usage: conflux rollback current.json prior.json")
+		return fmt.Errorf("%w: conflux rollback current.json prior.json", errUsage)
 	}
 	a, e := ledger.Read(fs.Arg(0))
 	if e != nil {
@@ -30,5 +32,12 @@ func rollback(args []string, out io.Writer) error {
 	if e != nil {
 		return e
 	}
-	return json.NewEncoder(out).Encode(p)
+	if *machine || !terminal(out) {
+		return json.NewEncoder(out).Encode(p)
+	}
+	log := output(out)
+	log.heading("rollback", p.Repository+" · "+p.Channel)
+	log.row("·", "Versions", label(p.From+" → "+p.To))
+	log.row("→", "Plan", strings.ReplaceAll(p.Action, "_", " "))
+	return log.err
 }

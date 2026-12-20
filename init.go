@@ -14,8 +14,11 @@ func initialize(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	dry := fs.Bool("dry-run", false, "print suggested configuration")
 	repo := fs.String("repo", "", "owner/repo")
-	if e := fs.Parse(args); e != nil {
+	if e := parseFlags(fs, args, out); e != nil {
 		return e
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("%w: unexpected arguments; run conflux init --help", errUsage)
 	}
 	if *repo == "" {
 		b, e := exec.Command("git", "remote", "get-url", "origin").Output()
@@ -68,12 +71,9 @@ func initialize(args []string, out io.Writer) error {
 	if e := f.Close(); e != nil {
 		return e
 	}
-	if terminal(out) {
-		log := output(out)
-		log.heading("init", *repo)
-		log.row("✓", "Created", "conflux.toml")
-		log.row("→", "Next", "Review the archive names and targets, then run conflux plan")
-		return log.err
-	}
-	return nil
+	log := output(out)
+	log.heading("init", *repo)
+	log.row("✓", "Created", "conflux.toml")
+	log.row("→", "Next", "Review the archive names and targets, then run conflux plan")
+	return log.err
 }

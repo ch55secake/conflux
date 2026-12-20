@@ -2,7 +2,7 @@
 
 **Find out what shipped, what’s still pending, and what to do next.**
 
-Conflux is a CLI and terminal dashboard for publishing GitHub releases and tracking them through Homebrew. Compare what you shipped with what users can install, verify the downloads, and fix a stalled tap update without rebuilding or bumping the version.
+Conflux is a CLI for publishing GitHub releases and tracking them through Homebrew. Compare what you shipped with what users can install, verify the downloads, and fix a stalled tap update without rebuilding or bumping the version.
 
 [Download Conflux](https://github.com/ch55secake/conflux/releases/latest) · [Try the examples](examples) · [Migrate a project](docs/migration.md) · [CLI guide](docs/usage.md)
 
@@ -34,7 +34,15 @@ $ conflux plan --config examples/caelum/conflux.toml
 
 ## Try it in a minute
 
-Sign in with the [GitHub CLI](https://cli.github.com/) using `gh auth login`, then [install Conflux for macOS or Linux](docs/usage.md#installation).
+Install with Homebrew on macOS or Linux, then sign in with the GitHub CLI:
+
+```sh
+brew install ch55secake/tap/conflux
+gh auth login
+conflux
+```
+
+`conflux` prints the command list and exits. Run `conflux status --help` for flags or see [other installation options](docs/usage.md#installation).
 
 Try Nova’s live release using the example configuration:
 
@@ -48,15 +56,17 @@ conflux verify --config examples/nova/conflux.toml
 
 The three Conflux commands are read-only. `status` compares GitHub’s digests with the checksum file and the tap. `plan` recommends a next step for the selected version. `verify` downloads every release asset and hashes the bytes.
 
-## Watch several projects from one terminal
+## Check several projects at once
 
-```sh
-CONFLUX_PROJECTS=examples/nova:examples/helios:examples/caelum conflux
+```console
+$ conflux status examples/nova examples/helios examples/caelum
+REPOSITORY         GITHUB    ASSETS      HOMEBREW  NEXT
+ch55secake/nova    v1.0.31   consistent  v1.0.31   No action needed
+ch55secake/helios  v0.1.9    consistent  v0.1.9    No action needed
+caelurium/caelum   v0.1.326  consistent  v0.1.326  No action needed
 ```
 
-Use **↑/↓** to switch projects and **Tab** to inspect stages, assets, history and diagnostics. Press **r** to refresh, **v** to verify, **b** to preview Homebrew recovery, or **q** to quit.
-
-The dashboard runs locally. Bare `conflux` opens it in an interactive terminal. Scripts and CI can use `conflux status --json` or `conflux plan --json` directly.
+Pass `--json` before the paths for scripts, or set `CONFLUX_PROJECTS` and run `conflux status --all` to reuse a [saved list](docs/usage.md#check-several-projects).
 
 ## Bring your own project
 

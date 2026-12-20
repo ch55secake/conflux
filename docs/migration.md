@@ -21,7 +21,7 @@ Compare the proposed inventory to a known release. A superseded version should r
 
 ## Release pull requests
 
-Run `conflux propose --repo owner/project` from a full checkout with tags. Add `--cargo` for a single root Cargo package. The JSON plan contains `none`, `propose` or `publish` in `action`. `--write` updates the proposed `CHANGELOG.md` and, for Cargo, the manifest and any checked-in lockfile. It never pushes.
+Run `conflux propose --repo owner/project` from a full checkout with tags. Add `--cargo` for a single root Cargo package. Use `--json` for a plan with `none`, `propose` or `publish` in `action`. `--write` updates the proposed `CHANGELOG.md` and, for Cargo, the manifest and any checked-in lockfile. It never pushes.
 
 Changes since the highest reachable stable `vX.Y.Z` tag determine the next version. `fix`, `perf`, `revert` and `chore(deps)` bump the patch, `feat` bumps the minor, and `!` or a `BREAKING CHANGE:` footer bumps the major (minor before 1.0). Merge messages and CI-only changes do not trigger releases. The first release uses the Cargo package version or `1.0.0`.
 

@@ -12,16 +12,14 @@ import (
 	"time"
 
 	"github.com/ch55secake/conflux/internal/ledger"
-	"github.com/ch55secake/conflux/internal/observe"
 	"github.com/ch55secake/conflux/internal/release"
 )
 
 // publish accepts a completed native build. It never executes the producer's
 // scripts or moves a tag. Without --apply it only prepares the local inventory.
-func publish(ctx context.Context, args []string, stderr io.Writer) error {
+func publish(ctx context.Context, args []string, out io.Writer) error {
 	start := time.Now()
 	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
-	fs.SetOutput(stderr)
 	config := fs.String("config", "conflux.toml", "release contract")
 	dir := fs.String("assets", "dist", "directory of finished assets")
 	tag := fs.String("tag", "", "version tag")
@@ -32,12 +30,12 @@ func publish(ctx context.Context, args []string, stderr io.Writer) error {
 	changelog := fs.Bool("changelog", false, "use the approved Conflux changelog entry as release notes")
 	title := fs.String("title", "", "release title")
 	apply := fs.Bool("apply", false, "publish to an existing tag using GH_TOKEN")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, out); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 || !regexp.MustCompile(`^[\w.-]+/[\w.-]+$`).MatchString(*repo) ||
 		!regexp.MustCompile(`^[a-f0-9]{40}$`).MatchString(*commit) || !strings.HasPrefix(*tag, "v") {
-		return fmt.Errorf("publish requires --repo owner/name, --commit SHA and --tag vX.Y.Z")
+		return fmt.Errorf("%w: publish requires --repo owner/name, --commit SHA and --tag vX.Y.Z", errUsage)
 	}
 	m := ledger.Manifest{Schema: ledger.Schema, Repository: *repo, Commit: *commit, Tag: *tag, Channel: "stable", Builder: "native"}
 	if strings.Contains(*tag, "-") {
@@ -65,15 +63,10 @@ func publish(ctx context.Context, args []string, stderr io.Writer) error {
 			return err
 		}
 	}
-	log := output(stderr)
+	log := output(out)
 	log.heading("publish", *repo+" "+*tag)
 	if !*source {
-		f, err := os.Open(*config)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = f.Close() }()
-		cfg, err := observe.Load(f)
+		cfg, err := loadConfig(*config)
 		if err != nil {
 			return err
 		}
@@ -104,5 +97,5 @@ func publish(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	log.result("✓", good, "Published https://github.com/"+*repo+"/releases/tag/"+*tag, start)
-	return nil
+	return log.err
 }

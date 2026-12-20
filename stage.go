@@ -15,31 +15,26 @@ import (
 	"github.com/ch55secake/conflux/internal/release"
 )
 
-func stageCommand(ctx context.Context, args []string, stderr io.Writer) int {
+func stageCommand(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("stage", flag.ContinueOnError)
-	fs.SetOutput(stderr)
 	path := fs.String("manifest", "release.json", "portable release manifest")
 	assets := fs.String("assets", "dist", "asset directory")
 	dir := fs.String("checkout", ".", "pinned source checkout")
 	github := fs.Bool("github", false, "publish an existing remote tag via a verified draft")
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		log := output(stderr)
-		log.line("  %s  conflux stage <prepare|build|package|verify|publish> [options] [-- command]", log.paint(bold, "Usage"))
-		fs.PrintDefaults()
-		if len(args) != 0 {
-			return 0
-		}
-		return 2
+	name, flags := commandTarget(args)
+	if err := parseFlags(fs, flags, out); err != nil {
+		return err
 	}
-	if fs.Parse(args[1:]) != nil {
-		return 2
+	switch name {
+	case "prepare", "build", "package", "verify", "publish":
+	default:
+		return fmt.Errorf("%w: choose a stage; run conflux stage --help", errUsage)
 	}
-	log := output(stderr)
-	if e := runStage(ctx, log, args[0], *path, *assets, *dir, *github, fs.Args()); e != nil {
-		failure(stderr, e)
-		return 1
+	log := output(out)
+	if err := runStage(ctx, log, name, *path, *assets, *dir, *github, fs.Args()); err != nil {
+		return err
 	}
-	return 0
+	return log.err
 }
 
 func runStage(ctx context.Context, log *console, name, path, assets, dir string, github bool, argv []string) error {

@@ -19,6 +19,7 @@ func packageCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	var g backend.Go
 	target := fs.String("target", "", "native OS/architecture")
 	source := fs.String("source", "", "OCI source digest reference")
+	version := fs.String("tag", "", "OCI: promote a digest to vX.Y.Z in the same repository instead of copying")
 	apply := fs.Bool("apply", false, "copy the image")
 	fs.StringVar(&g.Binary, "binary", "", "binary name")
 	fs.StringVar(&g.Main, "main", ".", "main package")
@@ -34,7 +35,16 @@ func packageCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	start := time.Now()
 	if name == "oci" {
 		log.row("•", "OCI", "Checking image digests")
-		if err := backend.Copy(ctx, *source, *dest, *apply); err != nil {
+		var err error
+		if *version != "" {
+			if *dest != "dist" {
+				return fmt.Errorf("choose either --tag or --dest")
+			}
+			err = backend.Tag(ctx, *source, *version, *apply)
+		} else {
+			err = backend.Copy(ctx, *source, *dest, *apply)
+		}
+		if err != nil {
 			return err
 		}
 		message := "Image checked · preview only"

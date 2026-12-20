@@ -46,3 +46,28 @@ For a staged Actions migration, call `.github/workflows/conflux.yml` pinned to a
 Keep one distribution writer. For failed local stages use `conflux recover --tag v1.0.1 --apply --manifest release.json` in the original checkout. For distribution-only failures, preview the same published tag with `--only homebrew --dry-run`. Never rerun automatic version selection to repair a tap. If reverting the migration, disable the new writer first and reuse the existing version and bytes.
 
 After cutover, an isolated disposable Homebrew worker can replace `--dry-run` with `--apply --tap-checkout DIR`. Use a clean tap clone at `origin/main` registered with Homebrew, Git author identity, push access and `gh` PR write access. This runs package installation and tests in that worker. Conflux updates only a marked PR with a matching head, using a Git lease. Review and merge separately. If branch creation succeeds but PR submission fails, inspect the reported commit and reconcile the orphan manually before retrying.
+## Image promotion and deployment evidence
+
+After testing a pulled digest, preview `conflux package oci --source registry.example/team/app@sha256:… --tag v1.2.3`.
+Add `--apply` to tag that manifest in place. Serialize registry writers and restrict
+tag permissions: Conflux checks before writing and reads back the digest, but the
+registry API does not provide atomic create-only tags. Publish a release asset
+containing the version, digest, image repository and source commit for consumers.
+
+For a separate deployment repository, add `conflux-deployment.toml` at its root:
+
+```toml
+environment = "production"
+application = "owner/app"
+workflow = "production.yml"
+pin = "environments/production/release.json"
+```
+
+Name Actions runs `Conflux production apply`, `Conflux production plan` or
+`Conflux production drift`. Only declare success after checking the deployed
+image and service health. `conflux deployments --json` and the overview read
+the last 100 default-branch runs. The pin (`version` and `digest`) comes from
+the successful apply's commit. A failed attempt or drift check does not replace
+it. This is historical evidence, not live monitoring. Published versions come
+from visible GitHub releases; promotion must verify the digest separately.
+

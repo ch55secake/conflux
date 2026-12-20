@@ -14,27 +14,42 @@ import (
 	"github.com/charmbracelet/x/term"
 )
 
-func releases(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("releases", flag.ContinueOnError)
+func releases(ctx context.Context, command string, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	owner := fs.String("owner", "", "limit discovery to one GitHub user or organization")
 	machine := fs.Bool("json", false, "include full timestamps, commits and GitHub links as JSON")
 	if err := parseFlags(fs, args, out); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("%w: run conflux releases --help", errUsage)
+		return fmt.Errorf("%w: run conflux %s --help", errUsage, command)
 	}
-	return releaseOverview(ctx, *owner, *machine, out)
+	return showOverview(ctx, *owner, *machine, out, command == "deployments")
 }
 
 func releaseOverview(ctx context.Context, owner string, machine bool, out io.Writer) error {
+	return showOverview(ctx, owner, machine, out, false)
+}
+
+func showOverview(ctx context.Context, owner string, machine bool, out io.Writer, deploymentsOnly bool) error {
 	log := output(out)
-	if !machine {
+	if !machine && !deploymentsOnly {
 		log.heading("releases", "GitHub · newest first")
 	}
 	rows, err := overview.Discover(ctx, owner)
 	if len(rows) == 0 && err != nil {
 		return fmt.Errorf("could not discover releases; check gh auth status: %w", err)
+	}
+	var published, deployed []overview.Project
+	for _, row := range rows {
+		if row.Deployment != nil {
+			deployed = append(deployed, row)
+		} else {
+			published = append(published, row)
+		}
+	}
+	if deploymentsOnly {
+		rows = deployed
 	}
 	if machine {
 		if rows == nil {
@@ -51,12 +66,47 @@ func releaseOverview(ctx context.Context, owner string, machine bool, out io.Wri
 			width, _, e := term.GetSize(f.Fd())
 			compact = e == nil && width < 96
 		}
-		log.releaseTable(rows, time.Now(), compact)
+		if !deploymentsOnly && len(published) > 0 {
+			log.releaseTable(published, time.Now(), compact)
+		}
+		if len(deployed) > 0 {
+			log.deploymentTable(deployed, time.Now())
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("incomplete release overview: %w", err)
 	}
 	return log.err
+}
+
+func (c *console) deploymentTable(rows []overview.Project, now time.Time) {
+	c.heading("deployments", "GitHub · last successful apply")
+	for _, p := range rows {
+		d := p.Deployment
+		c.line("  %s  %s", c.paint(bold, label(p.Repository)), label(d.Environment))
+		if d.Applied == nil {
+			c.line("    No verified apply in recent runs")
+		} else {
+			_, duration := c.runSummary(d.Applied, now)
+			c.line("    %s  %s ago · %s  %s", c.paint(good, d.Revision[:8]), since(now.Sub(d.Applied.UpdatedAt)), duration, label(d.Applied.URL))
+			if d.Version == "bootstrap" {
+				c.line("    bootstrap  %s", d.Digest)
+			} else {
+				c.line("    %s  %s  %s", label(d.Application), c.paint(info, d.Version), d.Digest)
+			}
+		}
+		if d.Published != "" && d.Published != d.Version {
+			c.line("    %s published: %s", label(d.Application), label(d.Published))
+		}
+		if d.Attempt != nil && d.Attempt != d.Applied {
+			state, _ := c.runSummary(d.Attempt, now)
+			c.line("    Latest apply: %s  %s", state, label(d.Attempt.URL))
+		}
+		if d.Drift != nil {
+			state, _ := c.runSummary(d.Drift, now)
+			c.line("    Drift check: %s  %s ago  %s", state, since(now.Sub(d.Drift.CreatedAt)), label(d.Drift.URL))
+		}
+	}
 }
 
 func (c *console) releaseTable(rows []overview.Project, now time.Time, compact bool) {

@@ -21,8 +21,9 @@ const repositories = `{
     nodes {
       nameWithOwner
       config: object(expression: "HEAD:conflux.toml") { ... on Blob { text } }
+      deployment: object(expression: "HEAD:conflux-deployment.toml") { ... on Blob { text } }
       head: object(expression: "HEAD:.github/workflows") { ...workflows }
-      defaultBranchRef { target { ...runs } }
+      defaultBranchRef { name target { ...runs } }
       latestRelease {
         tagName publishedAt url
         tagCommit {
@@ -84,6 +85,7 @@ func scan(ctx context.Context, owner string) ([]Project, error) {
 	}
 	args = append(args, "-f", "query="+query)
 	var projects []Project
+	var deploymentErrors []error
 	for cursor := ""; ; {
 		request := args
 		if cursor != "" {
@@ -104,12 +106,21 @@ func scan(ctx context.Context, owner string) ([]Project, error) {
 		}
 		repos := p.Data.Scope.Repositories
 		for _, repo := range repos.Nodes {
+			if repo.Deployment.Text != "" {
+				d, err := repo.deployment(ctx)
+				if err != nil {
+					deploymentErrors = append(deploymentErrors, fmt.Errorf("%s deployment: %w", repo.NameWithOwner, err))
+					continue
+				}
+				projects = append(projects, Project{Repository: repo.NameWithOwner, Deployment: d})
+				continue
+			}
 			if project, ok := repo.project(); ok {
 				projects = append(projects, project)
 			}
 		}
 		if !repos.PageInfo.HasNextPage {
-			return projects, nil
+			return projects, errors.Join(deploymentErrors...)
 		}
 		if repos.PageInfo.EndCursor == "" || repos.PageInfo.EndCursor == cursor {
 			return projects, errors.New("GitHub did not advance the repository cursor")
@@ -151,6 +162,11 @@ func Discover(ctx context.Context, owner string) ([]Project, error) {
 		})
 	}
 	group.Wait()
+	for _, p := range projects {
+		if d := p.Deployment; d != nil {
+			d.Published = projects[d.Application].Tag
+		}
+	}
 	rows := slices.Collect(maps.Values(projects))
 	slices.SortFunc(rows, func(a, b Project) int {
 		return cmp.Or(b.PublishedAt.Compare(a.PublishedAt), strings.Compare(a.Repository, b.Repository))

@@ -46,8 +46,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, read reader)
 		_, err = fmt.Fprintln(out, "conflux", version)
 	case "help", "--help", "-h":
 		err = help(out)
-	case "releases":
-		err = releases(ctx, args[1:], out)
+	case "releases", "deployments":
+		err = releases(ctx, args[0], args[1:], out)
 	case "propose":
 		err = propose(ctx, args[1:], out)
 	case "publish":

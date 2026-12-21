@@ -130,6 +130,8 @@ env:
   CONFLUX_RESONANCE_PROJECT: nova
 ```
 
-Keep the alias and `id-token: write` off pull request jobs.
+Keep the alias and `id-token: write` off pull request jobs. Check stderr for
+`Resonance accepted` and a short release reference shared across stages.
+Delivery errors are reported separately and never fail the release.
 
 For distribution-only repairs, follow [cutover and recovery](migration.md#cutover-and-recovery). Use the published tag, even if a tap dispatch failed.

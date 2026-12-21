@@ -153,14 +153,19 @@ type Emitter struct {
 	Timeout  time.Duration
 }
 
-// EmitStage sends a span synchronously before returning. Errors are ignored so
-// telemetry never changes the release outcome.
+// EmitStage reports delivery separately from the release outcome.
 func EmitStage(ctx context.Context, stage, commit string, start, end time.Time, operationErr error) {
 	defer func() { _ = recover() }()
-	if ctx == nil {
-		ctx = context.Background()
+	session, ok := FromEnv(nil)
+	if !ok {
+		return
 	}
-	_ = (Emitter{}).Emit(context.WithoutCancel(ctx), stage, commit, start, end, operationErr)
+	if err := (Emitter{}).emit(ctx, session, stage, commit, start, end, operationErr); err != nil {
+		// Only fixed diagnostics and HTTP status codes are returned.
+		fmt.Fprintln(os.Stderr, "conflux: telemetry:", err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "conflux: Resonance accepted %s span (release %.8s)\n", stage, session.Release)
 }
 
 // Emit exports one span when telemetry is enabled. It never follows redirects
@@ -170,6 +175,10 @@ func (e Emitter) Emit(ctx context.Context, stage, commit string, start, end time
 	if !ok {
 		return nil
 	}
+	return e.emit(ctx, session, stage, commit, start, end, operationErr)
+}
+
+func (e Emitter) emit(ctx context.Context, session Session, stage, commit string, start, end time.Time, operationErr error) error {
 	switch stage {
 	case "package", "publish", "promote":
 	default:
@@ -294,9 +303,13 @@ func (e Emitter) upload(ctx context.Context, client *http.Client, token string, 
 		return errUpload
 	}
 	defer func() { _ = res.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, maxBody))
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: HTTP %d", errUpload, res.StatusCode)
+	}
+	// Resonance acknowledges committed batches with an empty protobuf.
+	n, err := io.Copy(io.Discard, io.LimitReader(res.Body, 1))
+	if err != nil || n != 0 || res.Header.Get("Content-Type") != "application/x-protobuf" {
+		return errUpload
 	}
 	return nil
 }

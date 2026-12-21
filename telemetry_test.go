@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -14,6 +15,12 @@ import (
 
 	"github.com/ch55secake/conflux/internal/ledger"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
 
 type telemetryCall struct {
 	stage, commit string
@@ -134,6 +141,77 @@ func TestPublishTelemetryHook(t *testing.T) {
 	if len(*calls) != 1 || (*calls)[0].stage != "publish" || (*calls)[0].commit != sha || (*calls)[0].err == nil {
 		t.Fatalf("calls=%v", *calls)
 	}
+}
+
+func TestPublishCommandTelemetry(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	args := []string{"--source-only", "--repo", "a/b", "--tag", "v1.0.0", "--commit", sha}
+	response := func(body string) *http.Response {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
+	}
+	successTransport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		switch {
+		case request.Method == http.MethodGet && request.URL.Path == "/repos/a/b/git/ref/tags/v1.0.0":
+			return response(fmt.Sprintf(`{"object":{"sha":%q,"type":"commit"}}`, sha)), nil
+		case request.Method == http.MethodGet && request.URL.Path == "/repos/a/b/releases":
+			return response(`[]`), nil
+		case request.Method == http.MethodPost && request.URL.Path == "/repos/a/b/releases":
+			return response(fmt.Sprintf(`{"id":1,"tag_name":"v1.0.0","draft":true,"target_commitish":%q}`, sha)), nil
+		case request.Method == http.MethodGet && request.URL.Path == "/repos/a/b/releases/1":
+			return response(fmt.Sprintf(`{"id":1,"tag_name":"v1.0.0","draft":true,"target_commitish":%q}`, sha)), nil
+		case request.Method == http.MethodPatch && request.URL.Path == "/repos/a/b/releases/1":
+			return response(`{"id":1,"tag_name":"v1.0.0","draft":false}`), nil
+		default:
+			return nil, fmt.Errorf("unexpected %s %s", request.Method, request.URL)
+		}
+	})
+	t.Run("success and no dry run emission", func(t *testing.T) {
+		t.Setenv("GH_TOKEN", "fixture")
+		original := http.DefaultClient
+		http.DefaultClient = &http.Client{Transport: successTransport}
+		t.Cleanup(func() { http.DefaultClient = original })
+		calls := captureTelemetry(t)
+		if err := publish(t.Context(), args, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if len(*calls) != 0 {
+			t.Fatalf("dry run emitted %v", *calls)
+		}
+		if err := publish(t.Context(), append(args, "--apply"), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if len(*calls) != 1 || (*calls)[0].stage != "publish" || (*calls)[0].commit != sha || (*calls)[0].err != nil {
+			t.Fatalf("calls=%v", *calls)
+		}
+	})
+	t.Run("failure", func(t *testing.T) {
+		t.Setenv("GH_TOKEN", "")
+		calls := captureTelemetry(t)
+		if err := publish(t.Context(), append(args, "--apply"), io.Discard); err == nil {
+			t.Fatal("expected publication failure")
+		}
+		if len(*calls) != 1 || (*calls)[0].stage != "publish" || (*calls)[0].commit != sha || (*calls)[0].err == nil {
+			t.Fatalf("calls=%v", *calls)
+		}
+	})
+	t.Run("validation failure with apply", func(t *testing.T) {
+		calls := captureTelemetry(t)
+		if err := publish(t.Context(), []string{"--apply"}, io.Discard); err == nil {
+			t.Fatal("expected validation failure")
+		}
+		if len(*calls) != 1 || (*calls)[0].stage != "publish" || (*calls)[0].err == nil {
+			t.Fatalf("calls=%v", *calls)
+		}
+	})
+	t.Run("dry run failure", func(t *testing.T) {
+		calls := captureTelemetry(t)
+		if err := publish(t.Context(), []string{}, io.Discard); err == nil {
+			t.Fatal("expected validation failure")
+		}
+		if len(*calls) != 0 {
+			t.Fatalf("dry run emitted %v", *calls)
+		}
+	})
 }
 
 func TestPromoteTelemetryHook(t *testing.T) {

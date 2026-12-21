@@ -28,6 +28,9 @@ jobs:
       superseded: ${{ steps.publish.outputs.superseded }}
     permissions:
       contents: write
+      id-token: write
+    env:
+      CONFLUX_RESONANCE_PROJECT: conflux
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

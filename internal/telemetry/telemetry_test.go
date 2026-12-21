@@ -59,7 +59,73 @@ func TestFromEnvGating(t *testing.T) {
 		{"pull request", func(env map[string]string) { env["GITHUB_EVENT_NAME"] = "pull_request" }, false},
 		{"workflow_call", func(env map[string]string) { env["GITHUB_EVENT_NAME"] = "workflow_call" }, false},
 		{"feature branch", func(env map[string]string) { env["GITHUB_REF"] = "refs/heads/feature" }, false},
-		{"tag", func(env map[string]string) { env["GITHUB_REF"] = "refs/tags/v1.0.0" }, false},
+		{"tag without repository", func(env map[string]string) { env["GITHUB_REF"] = "refs/tags/v1.0.0" }, false},
+		{"vela tag push", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v1.2.3"
+		}, true},
+		{"caelum tag dispatch", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "caelurium/caelum"
+			env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+			env["GITHUB_REF"] = "refs/tags/v0.1.325"
+		}, true},
+		{"caelum tag zero components", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "caelurium/caelum"
+			env["GITHUB_REF"] = "refs/tags/v0.0.0"
+		}, true},
+		{"vela main", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+		}, true},
+		{"other repository tag push", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/nova"
+			env["GITHUB_REF"] = "refs/tags/v1.2.3"
+		}, false},
+		{"other repository tag dispatch", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/conflux"
+			env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+			env["GITHUB_REF"] = "refs/tags/v1.2.3"
+		}, false},
+		{"tag on pull request", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_EVENT_NAME"] = "pull_request"
+			env["GITHUB_REF"] = "refs/tags/v1.2.3"
+		}, false},
+		{"vela prerelease tag", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v1.2.3-rc.1"
+		}, false},
+		{"vela build metadata tag", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v1.2.3+build.1"
+		}, false},
+		{"vela short tag", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v1.2"
+		}, false},
+		{"vela four part tag", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v1.2.3.4"
+		}, false},
+		{"vela leading zero major", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v01.2.3"
+		}, false},
+		{"vela leading zero minor", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v1.02.3"
+		}, false},
+		{"vela leading zero patch", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/v1.2.03"
+		}, false},
+		{"vela missing v prefix", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/1.2.3"
+		}, false},
+		{"vela prefixed tag", func(env map[string]string) {
+			env["GITHUB_REPOSITORY"] = "ch55secake/vela"
+			env["GITHUB_REF"] = "refs/tags/release-v1.2.3"
+		}, false},
 		{"not actions", func(env map[string]string) { env["GITHUB_ACTIONS"] = "" }, false},
 		{"no project", func(env map[string]string) { delete(env, "CONFLUX_RESONANCE_PROJECT") }, false},
 		{"bad project", func(env map[string]string) { env["CONFLUX_RESONANCE_PROJECT"] = "Nova" }, false},

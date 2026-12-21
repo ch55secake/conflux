@@ -18,7 +18,11 @@ if [[ "$CREATE_TAG" == true ]]; then
   refs=$(gh api "$root/git/matching-refs/tags/$TAG")
   if ! jq -e --arg ref "refs/tags/$TAG" 'any(.[]; .ref == $ref)' <<< "$refs" >/dev/null; then
     [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" && "$COMMIT" == "$GITHUB_SHA" ]]
-    test "$(gh api "$root/commits/$DEFAULT_BRANCH" --jq .sha)" = "$COMMIT"
+    tip=$(gh api "$root/commits/$DEFAULT_BRANCH" --jq .sha)
+    if [[ "$tip" != "$COMMIT" ]]; then
+      echo "::error::Conflux cannot create $TAG at ${COMMIT:0:8}: $DEFAULT_BRANCH moved to ${tip:0:8} during release checks. Recover the release at the approved commit."
+      exit 1
+    fi
     # Missing tags on already public releases require investigation, not repair.
     published=$(gh api --paginate "$root/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name')
     if grep -Fxq "$TAG" <<< "$published"; then

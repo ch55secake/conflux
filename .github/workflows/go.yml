@@ -23,6 +23,10 @@ on:
         description: Publish the approved Conflux changelog entry
         type: boolean
         default: false
+      resonance-project:
+        description: Optional Resonance project alias for trusted release telemetry
+        type: string
+        default: ''
     outputs:
       published:
         value: ${{ jobs.publish.outputs.published }}
@@ -35,87 +39,15 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      artifact: ${{ steps.version.outputs.artifact }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ch55secake/conflux@fab75fd50b5cea19a45b5668a5a88fbba94199f8
-        with:
-          setup-only: 'true'
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-      - name: Resolve the version once
-        id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          COMMIT: ${{ inputs.commit || github.sha }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$COMMIT"
-          test "$COMMIT" = "$GITHUB_SHA"
-          if [[ -z "$TAG" ]]; then
-            last=$(git tag --merged HEAD --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++')
-            if [[ -n "$last" ]]; then
-              test "$(gh release view --json tagName --jq .tagName)" = "$last"
-              if [[ "$(git rev-list -1 "$last")" == "$GITHUB_SHA" ]]; then
-                conflux verify --tag "$last"
-                exit 0
-              fi
-            fi
-            preview=$(conflux release)
-            read -r repo TAG sha <<< "$preview"
-            [[ "$repo" == "$GITHUB_REPOSITORY" && "$sha" == "$GITHUB_SHA" ]]
-          fi
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            test "$(git rev-list -1 "refs/tags/$TAG")" = "$GITHUB_SHA"
-          else
-            git update-ref "refs/tags/$TAG" "$GITHUB_SHA" ""
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "artifact=release-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de
-        if: steps.version.outputs.tag != '' && !inputs.raw
-        with:
-          version: v2.20.6
-          install-only: true
-      - name: Build the declared targets
-        if: steps.version.outputs.tag != ''
-        env:
-          BIN: ${{ inputs.binary }}
-          PACKAGE: ${{ inputs.package }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RAW: ${{ inputs.raw }}
-        run: |
-          if [[ "$RAW" == false ]]; then
-            conflux package go --binary "$BIN" --main "$PACKAGE"
-          else
-            mkdir dist
-            for os in darwin linux; do
-              for arch in amd64 arm64; do
-                CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-                  -ldflags "-s -w -X main.version=${RELEASE_TAG#v}" -o "dist/$BIN-$os-$arch" "$PACKAGE"
-              done
-            done
-          fi
-      - name: Verify finished assets
-        if: steps.version.outputs.tag != ''
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: conflux publish --repo "$GITHUB_REPOSITORY" --tag "$TAG" --commit "$GITHUB_SHA"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.ref == 'refs/heads/main' && steps.version.outputs.tag != ''
-        with:
-          name: ${{ steps.version.outputs.artifact }}
-          path: dist/
-          if-no-files-found: error
+    permissions:
+      contents: read
+    uses: ./.github/workflows/go-rehearse.yml
+    with:
+      binary: ${{ inputs.binary }}
+      package: ${{ inputs.package }}
+      raw: ${{ inputs.raw }}
+      tag: ${{ inputs.tag }}
+      commit: ${{ inputs.commit }}
 
   publish:
     needs: build
@@ -123,6 +55,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+    env:
+      CONFLUX_RESONANCE_PROJECT: ${{ inputs.resonance-project }}
     outputs:
       published: ${{ steps.done.outputs.published }}
     steps:
@@ -133,7 +68,7 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: dist
-      - uses: ch55secake/conflux@fab75fd50b5cea19a45b5668a5a88fbba94199f8
+      - uses: ch55secake/conflux@4126024ca79e6bde9128628c9603655a29005615
         with:
           tag: ${{ needs.build.outputs.tag }}
           changelog: ${{ inputs.changelog }}

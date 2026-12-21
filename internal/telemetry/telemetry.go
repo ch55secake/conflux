@@ -34,11 +34,17 @@ const (
 var (
 	aliasPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	commitPattern = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
+	stableTag     = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 	errOIDC       = errors.New("GitHub OIDC request unavailable")
 	errToken      = errors.New("GitHub OIDC token request failed")
 	errUpload     = errors.New("resonance export failed")
 	errStage      = errors.New("unsupported telemetry stage")
 	errTiming     = errors.New("invalid telemetry span timing")
+)
+
+const (
+	velaRepository   = "ch55secake/vela"
+	caelumRepository = "caelurium/caelum"
 )
 
 // ValidAlias reports whether value is an allowed Resonance project alias.
@@ -55,7 +61,8 @@ type Session struct {
 }
 
 // FromEnv returns the telemetry session only for an opted-in, trusted GitHub
-// Actions main push or workflow_dispatch context.
+// Actions context: main push/workflow_dispatch, plus strict vX.Y.Z tag
+// push/workflow_dispatch for the allowlisted Vela and Caelum repositories.
 func FromEnv(getenv func(string) string) (Session, bool) {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -68,7 +75,7 @@ func FromEnv(getenv func(string) string) (Session, bool) {
 	default:
 		return Session{}, false
 	}
-	if getenv("GITHUB_REF") != "refs/heads/main" {
+	if !trustedRef(getenv) {
 		return Session{}, false
 	}
 	project := getenv(projectEnv)
@@ -113,6 +120,21 @@ func (s Session) SpanID(stage string) [8]byte {
 		id[len(id)-1] = 1
 	}
 	return id
+}
+
+func trustedRef(getenv func(string) string) bool {
+	ref := getenv("GITHUB_REF")
+	if ref == "refs/heads/main" {
+		return true
+	}
+	if !strings.HasPrefix(ref, "refs/tags/") {
+		return false
+	}
+	repository := getenv("GITHUB_REPOSITORY")
+	if repository != velaRepository && repository != caelumRepository {
+		return false
+	}
+	return stableTag.MatchString(strings.TrimPrefix(ref, "refs/tags/"))
 }
 
 func positive(value string) bool {

@@ -17,7 +17,7 @@ import (
 
 // publish accepts a completed native build. It never executes the producer's
 // scripts or moves a tag. Without --apply it only prepares the local inventory.
-func publish(ctx context.Context, args []string, out io.Writer) error {
+func publish(ctx context.Context, args []string, out io.Writer) (err error) {
 	start := time.Now()
 	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
 	config := fs.String("config", "conflux.toml", "release contract")
@@ -30,8 +30,13 @@ func publish(ctx context.Context, args []string, out io.Writer) error {
 	changelog := fs.Bool("changelog", false, "use the approved Conflux changelog entry as release notes")
 	title := fs.String("title", "", "release title")
 	apply := fs.Bool("apply", false, "publish to an existing tag using GH_TOKEN")
-	if err := parseFlags(fs, args, out); err != nil {
+	if err = parseFlags(fs, args, out); err != nil {
 		return err
+	}
+	if *apply {
+		defer func() {
+			emitStageTelemetry(ctx, "publish", *commit, start, time.Now(), err)
+		}()
 	}
 	if fs.NArg() != 0 || !regexp.MustCompile(`^[\w.-]+/[\w.-]+$`).MatchString(*repo) ||
 		!regexp.MustCompile(`^[a-f0-9]{40}$`).MatchString(*commit) || !strings.HasPrefix(*tag, "v") {
@@ -87,7 +92,6 @@ func publish(ctx context.Context, args []string, out io.Writer) error {
 		return log.err
 	}
 	g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN"), Progress: log.item, Title: *title, GenerateNotes: !*changelog}
-	var err error
 	if *source {
 		err = g.PublishSource(ctx, m, string(body))
 	} else {

@@ -116,9 +116,9 @@ For a schema-1 manifest with known output hashes, run individual stages in a dis
 
 ### CI telemetry
 
-Conflux can send best-effort release spans to Resonance from trusted GitHub Actions jobs. It is disabled unless the job sets `CONFLUX_RESONANCE_PROJECT` to the registered project alias (for example `nova`) and grants `id-token: write`. Only `push` to `refs/heads/main` and `workflow_dispatch` on `refs/heads/main` are accepted; pull requests and other events are ignored even if the variable is set.
+Conflux can send best-effort release spans to Resonance from trusted GitHub Actions jobs. It is disabled unless the job sets `CONFLUX_RESONANCE_PROJECT` to the registered project alias (for example `nova`) and grants `id-token: write`. Only `push` to `refs/heads/main` and `workflow_dispatch` on `refs/heads/main` are accepted. For `ch55secake/vela` and `caelurium/caelum`, strict `vX.Y.Z` tag `push` and `workflow_dispatch` runs are also accepted. Pull requests and other events or refs are ignored even if the variable is set.
 
-`conflux release --version VERSION --apply` reports its `package` stage, `conflux stage publish --github` reports `publish`, and applied promotions (`conflux release --promote ... --apply` or `conflux package oci --tag ... --apply`) report `promote`. Conflux requests a GitHub Actions OIDC token for the exact audience `https://ingest.caelurium.dev/github/v1/traces` using the runner's `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, then POSTs OTLP/HTTP protobuf spans to the same URL with service `conflux`.
+`conflux release --version VERSION --apply` reports its `package` stage, `conflux stage publish --github` and `conflux publish --apply` report `publish`, and applied promotions (`conflux release --promote ... --apply` or `conflux package oci --tag ... --apply`) report `promote`. The composite action uses `conflux publish --apply`; previews without `--apply` never emit, and failures emit a failure outcome. Conflux requests a GitHub Actions OIDC token for the exact audience `https://ingest.caelurium.dev/github/v1/traces` using the runner's `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, then POSTs OTLP/HTTP protobuf spans to the same URL with service `conflux`.
 
 Spans share an opaque `task`, `release` and trace ID derived from `GITHUB_REPOSITORY_ID`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`; each stage has a distinct span ID. The project alias, task, release and outcome are always sent; `resonance.commit` is included only when the release commit equals `GITHUB_SHA`. Export is synchronous with a 5 second bound, refuses redirects, never prints credentials and ignores failures, so it cannot change the release exit status.
 
@@ -130,8 +130,9 @@ env:
   CONFLUX_RESONANCE_PROJECT: nova
 ```
 
-Keep the alias and `id-token: write` off pull request jobs. Check stderr for
-`Resonance accepted` and a short release reference shared across stages.
-Delivery errors are reported separately and never fail the release.
+Keep the alias and `id-token: write` off pull request jobs. Conflux's own
+trusted release job opts in with `CONFLUX_RESONANCE_PROJECT=conflux`. Check
+stderr for `Resonance accepted` and a short release reference shared across
+stages. Delivery errors are reported separately and never fail the release.
 
 For distribution-only repairs, follow [cutover and recovery](migration.md#cutover-and-recovery). Use the published tag, even if a tap dispatch failed.

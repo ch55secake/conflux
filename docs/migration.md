@@ -39,6 +39,8 @@ Use the [composite action](../action.yml) pinned to a full commit on an Ubuntu r
 
 The [Go workflow](../.github/workflows/go.yml) takes `binary` and `package`. It uses Conflux for patch selection and GoReleaser for archives. Set `raw: true` to retain four unarchived executables. A caller can supply `tag` to keep an existing version authority. Re-run failed publication jobs with their original artifacts. A draft with conflicting bytes stops publication.
 
+To opt in to [CI telemetry](usage.md#ci-telemetry), set `CONFLUX_RESONANCE_PROJECT` to the project alias and grant `id-token: write` only in trusted `push` to `main` and `workflow_dispatch` jobs. Keep pull request jobs without the alias or OIDC permission.
+
 The examples describe observation. Add trusted `[release]` build, package and verify command arrays before local execution. Package commands read `RELEASE_TAG` from their stage. Start with `conflux release --latest 1.0.0` as a preview. Use a fresh manifest and asset directory per release.
 
 For a staged Actions migration, call `.github/workflows/conflux.yml` pinned to an approved commit with `conflux_sha`, an existing `tag` matching the caller commit and `conflux_read` for the private checkout. Leave `publish` false and compare the handoff with the current pipeline. Drain queued jobs and disable the old publisher **before** enabling publication. The reusable workflow needs a pre-existing lightweight tag. A retry can supply `resume_run` to restore the previous artifact.

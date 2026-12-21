@@ -42,47 +42,54 @@ func runStage(ctx context.Context, log *console, name, path, assets, dir string,
 	ran := false
 	handler := func(ctx context.Context, m ledger.Manifest) error {
 		ran = true
-		detail := map[string]string{
-			"prepare": "Pinning the local tag",
-			"build":   "Building artifacts · " + m.Builder,
-			"package": "Assembling release files",
-			"verify":  fmt.Sprintf("Checking %d files", len(m.Assets)),
-			"publish": "Publishing to GitHub",
-		}
-		log.row("•", name, label(detail[name])+"  "+log.paint(dim, label(m.Tag)))
-		src := release.Source{Dir: dir, Tag: m.Tag, Commit: m.Commit}
-		if e := src.Clean(ctx); e != nil {
-			return e
-		}
-		if name == "prepare" {
-			return src.Prepare(ctx)
-		}
-		if e := src.Check(ctx); e != nil {
-			return e
-		}
-		b, e := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "HEAD").Output()
-		if e != nil || strings.TrimSpace(string(b)) != m.Commit {
-			return fmt.Errorf("checkout does not match release")
-		}
-		if name == "publish" {
-			if !github {
-				return fmt.Errorf("publication requires --github")
+		stageStart := time.Now()
+		err := func() error {
+			detail := map[string]string{
+				"prepare": "Pinning the local tag",
+				"build":   "Building artifacts · " + m.Builder,
+				"package": "Assembling release files",
+				"verify":  fmt.Sprintf("Checking %d files", len(m.Assets)),
+				"publish": "Publishing to GitHub",
 			}
-			g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN"), Progress: log.item}
-			notes, e := src.Notes(ctx)
-			if e != nil {
+			log.row("•", name, label(detail[name])+"  "+log.paint(dim, label(m.Tag)))
+			src := release.Source{Dir: dir, Tag: m.Tag, Commit: m.Commit}
+			if e := src.Clean(ctx); e != nil {
 				return e
 			}
-			if e := g.Publish(ctx, m, assets, notes); e != nil {
+			if name == "prepare" {
+				return src.Prepare(ctx)
+			}
+			if e := src.Check(ctx); e != nil {
 				return e
 			}
-			log.item("release", "https://github.com/"+m.Repository+"/releases/tag/"+m.Tag)
-			return nil
+			b, e := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "HEAD").Output()
+			if e != nil || strings.TrimSpace(string(b)) != m.Commit {
+				return fmt.Errorf("checkout does not match release")
+			}
+			if name == "publish" {
+				if !github {
+					return fmt.Errorf("publication requires --github")
+				}
+				g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN"), Progress: log.item}
+				notes, e := src.Notes(ctx)
+				if e != nil {
+					return e
+				}
+				if e := g.Publish(ctx, m, assets, notes); e != nil {
+					return e
+				}
+				log.item("release", "https://github.com/"+m.Repository+"/releases/tag/"+m.Tag)
+				return nil
+			}
+			if name == "verify" && len(argv) == 0 {
+				return m.Check(assets)
+			}
+			return release.Script(dir, argv)(ctx, m)
+		}()
+		if name == "package" || name == "publish" {
+			emitStageTelemetry(ctx, name, m.Commit, stageStart, time.Now(), err)
 		}
-		if name == "verify" && len(argv) == 0 {
-			return m.Check(assets)
-		}
-		return release.Script(dir, argv)(ctx, m)
+		return err
 	}
 	p := release.Pipeline{Path: path, Assets: assets, Steps: map[string]release.Step{name: handler}}
 	if e := p.Run(ctx, name); e != nil {

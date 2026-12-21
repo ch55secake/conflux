@@ -40,7 +40,11 @@ func packageCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 			if *dest != "dist" {
 				return fmt.Errorf("choose either --tag or --dest")
 			}
+			start := time.Now()
 			err = backend.Tag(ctx, *source, *version, *apply)
+			if *apply {
+				emitStageTelemetry(ctx, "promote", "", start, time.Now(), err)
+			}
 		} else {
 			err = backend.Copy(ctx, *source, *dest, *apply)
 		}

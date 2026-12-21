@@ -114,4 +114,22 @@ For a schema-1 manifest with known output hashes, run individual stages in a dis
 - `release.executor` selects `local` (default), `nova`, or `actions` inside a GitHub Actions job. Configure Nova artifact retrieval for commands whose output is needed later. Retries use the recorded executor.
 - To batch tap updates, set `quiet_period = "10m"` and `maximum_delay = "30m"` under `[homebrew]`. Plans wait until the quiet period ends or the oldest pending stable release reaches the cap.
 
+### CI telemetry
+
+Conflux can send best-effort release spans to Resonance from trusted GitHub Actions jobs. It is disabled unless the job sets `CONFLUX_RESONANCE_PROJECT` to the registered project alias (for example `nova`) and grants `id-token: write`. Only `push` to `refs/heads/main` and `workflow_dispatch` on `refs/heads/main` are accepted; pull requests and other events are ignored even if the variable is set.
+
+`conflux release --version VERSION --apply` reports its `package` stage, `conflux stage publish --github` reports `publish`, and applied promotions (`conflux release --promote ... --apply` or `conflux package oci --tag ... --apply`) report `promote`. Conflux requests a GitHub Actions OIDC token for the exact audience `https://ingest.caelurium.dev/github/v1/traces` using the runner's `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, then POSTs OTLP/HTTP protobuf spans to the same URL with service `conflux`.
+
+Spans share an opaque `task`, `release` and trace ID derived from `GITHUB_REPOSITORY_ID`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`; each stage has a distinct span ID. The project alias, task, release and outcome are always sent; `resonance.commit` is included only when the release commit equals `GITHUB_SHA`. Export is synchronous with a 5 second bound, refuses redirects, never prints credentials and ignores failures, so it cannot change the release exit status.
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+env:
+  CONFLUX_RESONANCE_PROJECT: nova
+```
+
+Keep the alias and `id-token: write` off pull request jobs.
+
 For distribution-only repairs, follow [cutover and recovery](migration.md#cutover-and-recovery). Use the published tag, even if a tap dispatch failed.

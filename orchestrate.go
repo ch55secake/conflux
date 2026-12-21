@@ -109,16 +109,27 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 			m.Channel = *channel
 		}
 		if from != "" {
-			src, e := ledger.Read(from)
-			if e != nil {
-				return e
+			promoteStart := time.Now()
+			err := func() error {
+				src, e := ledger.Read(from)
+				if e != nil {
+					return e
+				}
+				if src.Commit != m.Commit || src.Repository != c.Repository {
+					return fmt.Errorf("promotion source mismatch")
+				}
+				next, e := release.Promote(src, *assets, m.Channel, m.Tag, m.Expected, reuse)
+				if e != nil {
+					return e
+				}
+				m = next
+				return nil
+			}()
+			if *apply {
+				emitStageTelemetry(ctx, "promote", m.Commit, promoteStart, time.Now(), err)
 			}
-			if src.Commit != m.Commit || src.Repository != c.Repository {
-				return fmt.Errorf("promotion source mismatch")
-			}
-			m, e = release.Promote(src, *assets, m.Channel, m.Tag, m.Expected, reuse)
-			if e != nil {
-				return e
+			if err != nil {
+				return err
 			}
 		}
 		if c.Release.Executor != "" {

@@ -31,6 +31,23 @@ func lookup(env map[string]string) func(string) string {
 	return func(key string) string { return env[key] }
 }
 
+func TestUploadRequiresFullAcknowledgement(t *testing.T) {
+	for _, tc := range []struct{ mime, body string }{
+		{"text/html", ""},
+		{"application/x-protobuf", "partial"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", tc.mime)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		defer server.Close()
+		e := Emitter{Endpoint: server.URL}
+		if err := e.upload(context.Background(), server.Client(), "test", nil); err == nil {
+			t.Fatalf("accepted %q with body %q", tc.mime, tc.body)
+		}
+	}
+}
+
 func TestFromEnvGating(t *testing.T) {
 	cases := []struct {
 		name   string

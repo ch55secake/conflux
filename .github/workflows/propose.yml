@@ -48,8 +48,9 @@ jobs:
           set -euo pipefail
           root="repos/$GITHUB_REPOSITORY"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [[ "$(gh api "$root/commits/$GITHUB_REF_NAME" --jq .sha)" != "$GITHUB_SHA" ]]; then
-            echo "Skipping superseded commit $GITHUB_SHA"
+          tip=$(gh api "$root/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Conflux skipped ${GITHUB_SHA:0:8}: $GITHUB_REF_NAME moved to ${tip:0:8}. No release was approved by this run."
             exit 0
           fi
           plan=$(conflux propose --cargo="$CARGO_PACKAGE" --write)
@@ -79,11 +80,17 @@ jobs:
               echo "candidate=$tag" >> "$GITHUB_OUTPUT"
               ;;
             publish)
-              gh api "$root/commits/$GITHUB_SHA/pulls" |
-                jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --arg base "$GITHUB_REF_NAME" \
-                  'any(.[]; .merged_at and .merge_commit_sha == $sha and .base.ref == $base and
-                    .head.repo.full_name == $repo and .head.ref == "automation/conflux-release")'
-              echo "Conflux: approved $tag at $GITHUB_SHA"
+              pulls=$(gh api "$root/commits/$GITHUB_SHA/pulls")
+              merged=$(jq -c --arg sha "$GITHUB_SHA" --arg base "$GITHUB_REF_NAME" \
+                '[.[] | select(.merged_at and .merge_commit_sha == $sha and .base.ref == $base)]' <<< "$pulls")
+              approved=$(jq -r --arg repo "$GITHUB_REPOSITORY" \
+                'first(.[] | select(.head.repo.full_name == $repo and .head.ref == "automation/conflux-release") | .number) // empty' <<< "$merged")
+              if [[ -z "$approved" ]]; then
+                prs=$(jq -r 'map("#\(.number)") | join(", ")' <<< "$merged")
+                echo "::error title=Conflux release blocked::$tag is in the changelog but ${GITHUB_SHA:0:8} (${prs:-no matching merged PR}) is not a merge of automation/conflux-release into $GITHUB_REF_NAME. Check the original release PR run and recover $tag at its approved commit before continuing."
+                exit 1
+              fi
+              echo "Conflux: approved $tag at $GITHUB_SHA via PR #$approved"
               echo "approved=$tag" >> "$GITHUB_OUTPUT"
               ;;
             *) exit 1 ;;

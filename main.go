@@ -13,12 +13,17 @@ import (
 
 	"github.com/ch55secake/conflux/internal/observe"
 	"github.com/ch55secake/conflux/internal/release"
+	"github.com/ch55secake/conflux/internal/telemetry"
 )
 
 // Set at link time by the release build.
 var version = "dev"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == telemetry.WorkerCommand {
+		telemetry.Deliver(os.Stdin)
+		return
+	}
 	timeout := 2 * time.Minute
 	if len(os.Args) > 1 && (os.Args[1] == "release" || os.Args[1] == "stage" || os.Args[1] == "package" || os.Args[1] == "recover" || os.Args[1] == "publish") {
 		timeout = 30 * time.Minute

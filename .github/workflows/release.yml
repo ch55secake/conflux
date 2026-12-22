@@ -91,7 +91,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.source.outputs.version }}
-        run: bin/conflux verify --tag "$TAG"
+        run: |
+          bin/conflux verify --tag "$TAG"
+          # Report completed deliveries without waiting for a worker.
+          grep -hEx 'conflux: Resonance accepted (package|publish) span \(release [0-9a-f]{8}\)' \
+            "$RUNNER_TEMP"/conflux-delivery-*.log 2>/dev/null || true
 
   homebrew:
     needs: release

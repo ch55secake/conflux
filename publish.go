@@ -34,8 +34,9 @@ func publish(ctx context.Context, args []string, out io.Writer) (err error) {
 		return err
 	}
 	if *apply {
+		finish := beginStageTelemetry("publish", start)
 		defer func() {
-			emitStageTelemetry(ctx, "publish", *commit, start, time.Now(), err)
+			finish(*commit, time.Now(), err)
 		}()
 	}
 	if fs.NArg() != 0 || !regexp.MustCompile(`^[\w.-]+/[\w.-]+$`).MatchString(*repo) ||

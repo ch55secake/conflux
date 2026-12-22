@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -31,11 +30,13 @@ type telemetryCall struct {
 func captureTelemetry(t *testing.T) *[]telemetryCall {
 	t.Helper()
 	var calls []telemetryCall
-	original := emitStageTelemetry
-	emitStageTelemetry = func(_ context.Context, stage, commit string, start, end time.Time, err error) {
-		calls = append(calls, telemetryCall{stage, commit, start, end, err})
+	original := beginStageTelemetry
+	beginStageTelemetry = func(stage string, start time.Time) func(string, time.Time, error) {
+		return func(commit string, end time.Time, err error) {
+			calls = append(calls, telemetryCall{stage, commit, start, end, err})
+		}
 	}
-	t.Cleanup(func() { emitStageTelemetry = original })
+	t.Cleanup(func() { beginStageTelemetry = original })
 	return &calls
 }
 

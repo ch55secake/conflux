@@ -110,6 +110,10 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 		}
 		if from != "" {
 			promoteStart := time.Now()
+			var finish func(string, time.Time, error)
+			if *apply {
+				finish = beginStageTelemetry("promote", promoteStart)
+			}
 			err := func() error {
 				src, e := ledger.Read(from)
 				if e != nil {
@@ -125,8 +129,8 @@ func orchestrate(ctx context.Context, args []string, out, errOut io.Writer) erro
 				m = next
 				return nil
 			}()
-			if *apply {
-				emitStageTelemetry(ctx, "promote", m.Commit, promoteStart, time.Now(), err)
+			if finish != nil {
+				finish(m.Commit, time.Now(), err)
 			}
 			if err != nil {
 				return err

@@ -135,4 +135,13 @@ trusted release job opts in with `CONFLUX_RESONANCE_PROJECT=conflux`. Check
 stderr for `Resonance accepted` and a short release reference shared across
 stages. Delivery errors are reported separately and never fail the release.
 
+Each opted-in span POST can carry one `X-Resonance-Health` header (compact
+ASCII JSON, version 1, at most 512 bytes). `since_ms` and `at_ms` are Unix
+milliseconds immediately before attribute preparation and after protobuf
+encoding. With one observation per stage (`samples: 1`), `p95_us` is that
+elapsed time in whole microseconds. `bytes` counts the protobuf body alone.
+The measurement excludes OIDC, header construction and network time. Conflux
+has no queue or retries and cannot know the upload result in advance, so it
+omits `depth`, `dropped` and `errors`. No extra requests or setup are needed.
+
 For distribution-only repairs, follow [cutover and recovery](migration.md#cutover-and-recovery). Use the published tag, even if a tap dispatch failed.

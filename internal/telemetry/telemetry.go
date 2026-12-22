@@ -175,21 +175,6 @@ type Emitter struct {
 	Timeout  time.Duration
 }
 
-// EmitStage reports delivery separately from the release outcome.
-func EmitStage(ctx context.Context, stage, commit string, start, end time.Time, operationErr error) {
-	defer func() { _ = recover() }()
-	session, ok := FromEnv(nil)
-	if !ok {
-		return
-	}
-	if err := (Emitter{}).emit(ctx, session, stage, commit, start, end, operationErr); err != nil {
-		// Only fixed diagnostics and HTTP status codes are returned.
-		fmt.Fprintln(os.Stderr, "conflux: telemetry:", err)
-		return
-	}
-	fmt.Fprintf(os.Stderr, "conflux: Resonance accepted %s span (release %.8s)\n", stage, session.Release)
-}
-
 // Emit exports one span when telemetry is enabled. It never follows redirects
 // and never prints or returns credentials.
 func (e Emitter) Emit(ctx context.Context, stage, commit string, start, end time.Time, operationErr error) error {
@@ -197,10 +182,10 @@ func (e Emitter) Emit(ctx context.Context, stage, commit string, start, end time
 	if !ok {
 		return nil
 	}
-	return e.emit(ctx, session, stage, commit, start, end, operationErr)
+	return e.emit(ctx, session, stage, commit, start, end, outcome(operationErr))
 }
 
-func (e Emitter) emit(ctx context.Context, session Session, stage, commit string, start, end time.Time, operationErr error) error {
+func (e Emitter) emit(ctx context.Context, session Session, stage, commit string, start, end time.Time, result string) error {
 	switch stage {
 	case "package", "publish", "promote":
 	default:
@@ -229,7 +214,7 @@ func (e Emitter) emit(ctx context.Context, session Session, stage, commit string
 		textAttr("resonance.project", session.Project),
 		textAttr("resonance.task", session.Task),
 		textAttr("resonance.release", session.Release),
-		textAttr("resonance.outcome", outcome(operationErr)),
+		textAttr("resonance.outcome", result),
 	}
 	if commit != "" && commit == session.SHA && commitPattern.MatchString(commit) {
 		attrs = append(attrs, textAttr("resonance.commit", commit))

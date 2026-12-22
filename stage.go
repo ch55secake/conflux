@@ -43,6 +43,10 @@ func runStage(ctx context.Context, log *console, name, path, assets, dir string,
 	handler := func(ctx context.Context, m ledger.Manifest) error {
 		ran = true
 		stageStart := time.Now()
+		var finish func(string, time.Time, error)
+		if name == "package" || name == "publish" {
+			finish = beginStageTelemetry(name, stageStart)
+		}
 		err := func() error {
 			detail := map[string]string{
 				"prepare": "Pinning the local tag",
@@ -86,8 +90,8 @@ func runStage(ctx context.Context, log *console, name, path, assets, dir string,
 			}
 			return release.Script(dir, argv)(ctx, m)
 		}()
-		if name == "package" || name == "publish" {
-			emitStageTelemetry(ctx, name, m.Commit, stageStart, time.Now(), err)
+		if finish != nil {
+			finish(m.Commit, time.Now(), err)
 		}
 		return err
 	}

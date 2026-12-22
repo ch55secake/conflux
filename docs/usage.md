@@ -120,7 +120,15 @@ Conflux can send best-effort release spans to Resonance from trusted GitHub Acti
 
 `conflux release --version VERSION --apply` reports its `package` stage, `conflux stage publish --github` and `conflux publish --apply` report `publish`, and applied promotions (`conflux release --promote ... --apply` or `conflux package oci --tag ... --apply`) report `promote`. The composite action uses `conflux publish --apply`; previews without `--apply` never emit, and failures emit a failure outcome. Conflux requests a GitHub Actions OIDC token for the exact audience `https://ingest.caelurium.dev/github/v1/traces` using the runner's `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, then POSTs OTLP/HTTP protobuf spans to the same URL with service `conflux`.
 
-Spans share an opaque `task`, `release` and trace ID derived from `GITHUB_REPOSITORY_ID`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`; each stage has a distinct span ID. The project alias, task, release and outcome are always sent; `resonance.commit` is included only when the release commit equals `GITHUB_SHA`. Export is synchronous with a 5 second bound, refuses redirects, never prints credentials and ignores failures, so it cannot change the release exit status.
+Spans share an opaque `task`, `release` and trace ID derived from `GITHUB_REPOSITORY_ID`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`; each stage has a distinct span ID. The project alias, task, release and outcome are always sent; `resonance.commit` is included only when the release commit equals `GITHUB_SHA`.
+
+An opted-in stage starts one local worker alongside the release work. At
+completion the CLI writes the stage result to a private pipe and returns
+without waiting for OIDC or the upload. Only the worker makes those requests,
+with a shared five-second deadline and no redirects or retries. It does not
+inherit `GH_TOKEN` or keep the step's output streams open. A failed handoff,
+network failure or runner cleanup can lose a span without changing the
+release exit status.
 
 ```yaml
 permissions:
@@ -131,9 +139,12 @@ env:
 ```
 
 Keep the alias and `id-token: write` off pull request jobs. Conflux's own
-trusted release job opts in with `CONFLUX_RESONANCE_PROJECT=conflux`. Check
-stderr for `Resonance accepted` and a short release reference shared across
-stages. Delivery errors are reported separately and never fail the release.
+trusted release job opts in with `CONFLUX_RESONANCE_PROJECT=conflux`.
+`handed off` on stderr only confirms the local handoff. On runners with
+`RUNNER_TEMP`, workers write a single result line to a private
+`conflux-delivery-*.log` file there. The existing verification step in
+Conflux's own release job prints any available `Resonance accepted` receipts
+with a short release reference. A missing receipt is inconclusive.
 
 Each opted-in span POST can carry one `X-Resonance-Health` header (compact
 ASCII JSON, version 1, at most 512 bytes). `since_ms` and `at_ms` are Unix

@@ -114,9 +114,9 @@ func Deliver(input io.Reader) {
 		f, openErr := os.CreateTemp(dir, "conflux-delivery-*.log")
 		if openErr == nil {
 			if err != nil {
-				fmt.Fprintln(f, "conflux: telemetry:", err)
+				_, _ = fmt.Fprintln(f, "conflux: telemetry:", err)
 			} else {
-				fmt.Fprintf(f, "conflux: Resonance accepted %s span (release %.8s)\n", msg.Stage, session.Release)
+				_, _ = fmt.Fprintf(f, "conflux: Resonance accepted %s span (release %.8s)\n", msg.Stage, session.Release)
 			}
 			_ = f.Close()
 		}

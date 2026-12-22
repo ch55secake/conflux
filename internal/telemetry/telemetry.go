@@ -224,6 +224,7 @@ func (e Emitter) emit(ctx context.Context, session Session, stage, commit string
 	if err != nil {
 		return err
 	}
+	since := time.Now()
 	attrs := []attribute{
 		textAttr("resonance.project", session.Project),
 		textAttr("resonance.task", session.Task),
@@ -234,7 +235,28 @@ func (e Emitter) emit(ctx context.Context, session Session, stage, commit string
 		attrs = append(attrs, textAttr("resonance.commit", commit))
 	}
 	payload := encode(session, stage, start.UnixNano(), end.UnixNano(), attrs)
-	return e.upload(ctx, client, token, payload)
+	return e.upload(ctx, client, token, payload, healthHeader(since, time.Now(), len(payload)))
+}
+
+// Each stage prepares one span, so its sole observation is also its p95.
+func healthHeader(since, at time.Time, size int) string {
+	const maxSafe = 1<<53 - 1
+	start, end := since.UnixMilli(), at.UnixMilli()
+	us := at.Sub(since).Microseconds()
+	if start < 0 || end < start || end > maxSafe || us < 0 || us > maxSafe || size < 0 || int64(size) > maxSafe {
+		return ""
+	}
+	// Fixed ASCII keys and four numbers of at most 16 digits fit in 160 bytes.
+	var buf [160]byte
+	b := append(buf[:0], `{"v":1,"at_ms":`...)
+	b = strconv.AppendInt(b, end, 10)
+	b = append(b, `,"since_ms":`...)
+	b = strconv.AppendInt(b, start, 10)
+	b = append(b, `,"samples":1,"p95_us":`...)
+	b = strconv.AppendInt(b, us, 10)
+	b = append(b, `,"bytes":`...)
+	b = strconv.AppendInt(b, int64(size), 10)
+	return string(append(b, '}'))
 }
 
 func (e Emitter) getenv(key string) string {
@@ -313,13 +335,16 @@ func (e Emitter) token(ctx context.Context, client *http.Client, rawURL, request
 	return body.Value, nil
 }
 
-func (e Emitter) upload(ctx context.Context, client *http.Client, token string, payload []byte) error {
+func (e Emitter) upload(ctx context.Context, client *http.Client, token string, payload []byte, health string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint(), bytes.NewReader(payload))
 	if err != nil {
 		return errUpload
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/x-protobuf")
+	if health != "" {
+		req.Header.Set("X-Resonance-Health", health)
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return errUpload

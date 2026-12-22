@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -42,7 +43,7 @@ func TestUploadRequiresFullAcknowledgement(t *testing.T) {
 		}))
 		defer server.Close()
 		e := Emitter{Endpoint: server.URL}
-		if err := e.upload(context.Background(), server.Client(), "test", nil); err == nil {
+		if err := e.upload(context.Background(), server.Client(), "test", nil, ""); err == nil {
 			t.Fatalf("accepted %q with body %q", tc.mime, tc.body)
 		}
 	}
@@ -210,6 +211,9 @@ func (f *fixture) emitter(t *testing.T, env map[string]string, timeout time.Dura
 	t.Helper()
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.tokenHits++
+		if r.Header.Values("X-Resonance-Health") != nil {
+			t.Error("health sent to OIDC endpoint")
+		}
 		f.tokenAuth = r.Header.Get("Authorization")
 		f.tokenAudience = r.URL.Query().Get("audience")
 		f.tokenVersion = r.URL.Query().Get("api-version")
@@ -228,6 +232,13 @@ func (f *fixture) emitter(t *testing.T, env map[string]string, timeout time.Dura
 			t.Error(err)
 		}
 		f.payload = body
+		values := r.Header.Values("X-Resonance-Health")
+		var h map[string]int64
+		if len(values) != 1 || len(values[0]) > 512 || json.Unmarshal([]byte(values[0]), &h) != nil ||
+			len(h) != 6 || h["v"] != 1 || h["samples"] != 1 || h["bytes"] != int64(len(body)) ||
+			h["since_ms"] <= 0 || h["at_ms"] < h["since_ms"] || h["p95_us"] < 0 {
+			t.Errorf("invalid upload health: %q", values)
+		}
 		w.Header().Set("Content-Type", "application/x-protobuf")
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -235,6 +246,47 @@ func (f *fixture) emitter(t *testing.T, env map[string]string, timeout time.Dura
 	env["ACTIONS_ID_TOKEN_REQUEST_URL"] = token.URL + "?api-version=2.0"
 	env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"] = "request-secret"
 	return Emitter{Getenv: lookup(env), Endpoint: ingest.URL, Timeout: timeout}
+}
+
+func TestHealthHeader(t *testing.T) {
+	start := time.UnixMilli(1767225600000)
+	got := healthHeader(start, start.Add(1234567*time.Nanosecond), 321)
+	const want = `{"v":1,"at_ms":1767225600001,"since_ms":1767225600000,"samples":1,"p95_us":1234,"bytes":321}`
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, at := range []time.Time{start.Add(-time.Millisecond), time.UnixMilli(1 << 53), start.Add(1<<63 - 1)} {
+		if got := healthHeader(start, at, 321); got != "" {
+			t.Errorf("unexpected health for invalid window: %q", got)
+		}
+	}
+}
+
+func BenchmarkSpanEncoding(b *testing.B) {
+	session, _ := FromEnv(lookup(baseEnv()))
+	attrs := []attribute{
+		textAttr("resonance.project", session.Project),
+		textAttr("resonance.task", session.Task),
+		textAttr("resonance.release", session.Release),
+		textAttr("resonance.outcome", "success"),
+		textAttr("resonance.commit", syntheticSHA),
+	}
+	for _, name := range []string{"baseline", "health"} {
+		b.Run(name, func(b *testing.B) {
+			health := name == "health"
+			headers := make(http.Header)
+			for b.Loop() {
+				var since time.Time
+				if health {
+					since = time.Now()
+				}
+				payload := encode(session, "package", 1, 2, attrs)
+				if health {
+					headers.Set("X-Resonance-Health", healthHeader(since, time.Now(), len(payload)))
+				}
+			}
+		})
+	}
 }
 
 func TestEmitPackage(t *testing.T) {

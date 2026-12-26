@@ -2,6 +2,10 @@ name: conflux-release-proposal
 on:
   workflow_call:
     inputs:
+      publication:
+        description: "event (legacy), source (publish here), handoff (pin for an external publisher), or resume (after handoff)"
+        type: string
+        default: event
       cargo:
         description: Update the root Cargo package and its lockfile
         type: boolean
@@ -12,8 +16,11 @@ on:
         required: false
     outputs:
       tag:
-        description: Nonempty only for the merge of a matching release PR
+        description: Approved tag; use commit rather than github.sha for handoff
         value: ${{ jobs.proposal.outputs.tag }}
+      commit:
+        description: Exact approved merge SHA for the tag
+        value: ${{ jobs.proposal.outputs.commit }}
 
 permissions:
   contents: write
@@ -25,49 +32,104 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    # Serialize through source publication and PR creation. A replacement
+    # runner recovers approvals from Git, not from the previous run's outputs.
     concurrency:
       group: conflux-proposal-${{ github.ref }}
       cancel-in-progress: false
     outputs:
       tag: ${{ steps.plan.outputs.approved }}
+      commit: ${{ steps.plan.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Install Conflux
-        uses: ch55secake/conflux@fab75fd50b5cea19a45b5668a5a88fbba94199f8
+      - name: install-conflux
+        uses: ch55secake/conflux@8f6731f58326b43107c084fed608b988dbf6d191
         with:
           setup-only: 'true'
-      - name: Select version and prepare release notes with Conflux
+      - name: reconcile-approved-release
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           CARGO_PACKAGE: ${{ inputs.cargo }}
+          PUBLICATION: ${{ inputs.publication }}
         run: |
           set -euo pipefail
           root="repos/$GITHUB_REPOSITORY"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          tip=$(gh api "$root/commits/$GITHUB_REF_NAME" --jq .sha)
-          if [[ "$tip" != "$GITHUB_SHA" ]]; then
-            echo "::notice::Conflux skipped ${GITHUB_SHA:0:8}: $GITHUB_REF_NAME moved to ${tip:0:8}. No release was approved by this run."
-            exit 0
-          fi
-          plan=$(conflux propose --cargo="$CARGO_PACKAGE" --write)
-          base=$(jq -r .base <<< "$plan")
-          latest=$(gh api --paginate "$root/releases?per_page=100" \
-            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
-            awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -1)
-          if [[ "$base" != "$latest" ]]; then
-            echo "::error::Reachable tag '$base' differs from published version '$latest'. Recover the original release before continuing."
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then
+            echo "::error::The triggering commit $GITHUB_SHA is no longer on $GITHUB_REF_NAME. Check the branch history."
             exit 1
           fi
+          case "$PUBLICATION" in
+            event|source|handoff|resume) ;;
+            *) echo "::error::Unknown publication mode"; exit 1 ;;
+          esac
+          fetch() {
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags origin "$@"
+          }
+          propose() {
+            conflux propose --github-branch "$GITHUB_REF_NAME" --cargo="$CARGO_PACKAGE" --json --write
+          }
+          plan=$(propose)
+          if [[ $(jq -r .action <<< "$plan") == publish ]]; then
+            tag=$(jq -er .tag <<< "$plan")
+            commit=$(jq -er .commit <<< "$plan")
+            pr=$(jq -er .pr <<< "$plan")
+            echo "Conflux: approved $tag at $commit via PR #$pr"
+            if [[ "$PUBLICATION" == resume ]]; then
+              echo "::error::$tag at $commit is not published. Check the publisher and retry the handoff before resuming."
+              exit 1
+            fi
+            if [[ "$PUBLICATION" == event && "$commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::Unpublished $tag belongs to PR #$pr at $commit, not $GITHUB_SHA. Migrate to publication: source or handoff and dispatch on $GITHUB_REF_NAME."
+              exit 1
+            fi
+            if [[ "$PUBLICATION" != event ]]; then
+              # Create only; never force or move a tag. Re-read even on a
+              # competing create, peeling annotated tags before handoff.
+              ref="refs/tags/$tag"
+              if ! git show-ref --verify --quiet "$ref"; then
+                gh api -X POST "$root/git/refs" -f ref="$ref" -f sha="$commit" --silent ||
+                  echo "Checking whether another run created $ref"
+              fi
+              fetch "$ref:$ref"
+              if [[ $(git rev-parse "$ref^{commit}") != "$commit" ]]; then
+                echo "::error::$tag does not point to approved commit $commit"
+                exit 1
+              fi
+            fi
+            if [[ "$PUBLICATION" == source ]]; then
+              conflux publish --repo "$GITHUB_REPOSITORY" --source-only --tag "$tag" --commit "$commit" --apply
+            fi
+            echo "approved=$tag" >> "$GITHUB_OUTPUT"
+            echo "commit=$commit" >> "$GITHUB_OUTPUT"
+            if [[ "$PUBLICATION" != source ]]; then exit 0; fi
+
+            # Re-plan from the published tag and current branch in this run.
+            # GITHUB_TOKEN publication does not trigger another push run.
+            fetch "refs/heads/$GITHUB_REF_NAME"
+            git merge --ff-only FETCH_HEAD
+            plan=$(propose)
+          fi
+          if [[ $(jq -r .action <<< "$plan") == publish ]]; then
+            echo "::error::Publication is still pending. Rerun the release workflow on $GITHUB_REF_NAME."
+            exit 1
+          fi
+          base=$(jq -r .base <<< "$plan")
           tag=$(jq -r '.tag // empty' <<< "$plan")
           case "$(jq -r .action <<< "$plan")" in
             none)
               echo "Conflux: no releasable changes since ${base:-repository creation}."
               ;;
             propose)
+              tip=$(gh api "$root/commits/$GITHUB_REF_NAME" --jq .sha)
+              if [[ "$(git rev-parse HEAD)" != "$tip" ]]; then
+                echo "::notice::Skipping obsolete proposal; $GITHUB_REF_NAME moved to $tip"
+                exit 0
+              fi
               pending=$(gh api --paginate "$root/pulls?state=open&base=$GITHUB_REF_NAME&per_page=100" \
                 --jq '.[] | select(.head.repo.full_name == .base.repo.full_name and (.head.ref | startswith("release-please--"))) | .html_url')
               if [[ -n "$pending" ]]; then
@@ -79,23 +141,9 @@ jobs:
               echo "files=$(jq -r '.files | join(",")' <<< "$plan")" >> "$GITHUB_OUTPUT"
               echo "candidate=$tag" >> "$GITHUB_OUTPUT"
               ;;
-            publish)
-              pulls=$(gh api "$root/commits/$GITHUB_SHA/pulls")
-              merged=$(jq -c --arg sha "$GITHUB_SHA" --arg base "$GITHUB_REF_NAME" \
-                '[.[] | select(.merged_at and .merge_commit_sha == $sha and .base.ref == $base)]' <<< "$pulls")
-              approved=$(jq -r --arg repo "$GITHUB_REPOSITORY" \
-                'first(.[] | select(.head.repo.full_name == $repo and .head.ref == "automation/conflux-release") | .number) // empty' <<< "$merged")
-              if [[ -z "$approved" ]]; then
-                prs=$(jq -r 'map("#\(.number)") | join(", ")' <<< "$merged")
-                echo "::error title=Conflux release blocked::$tag is in the changelog but ${GITHUB_SHA:0:8} (${prs:-no matching merged PR}) is not a merge of automation/conflux-release into $GITHUB_REF_NAME. Check the original release PR run and recover $tag at its approved commit before continuing."
-                exit 1
-              fi
-              echo "Conflux: approved $tag at $GITHUB_SHA via PR #$approved"
-              echo "approved=$tag" >> "$GITHUB_OUTPUT"
-              ;;
             *) exit 1 ;;
           esac
-      - name: Open or refresh the Conflux release PR
+      - name: open-or-refresh-release-pr
         if: steps.plan.outputs.candidate != ''
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
         with:

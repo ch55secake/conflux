@@ -27,7 +27,93 @@ Changes since the highest reachable stable `vX.Y.Z` tag determine the next versi
 
 Call the [proposal workflow](../.github/workflows/propose.yml) on default-branch pushes after CI with `contents: write` and `pull-requests: write`. Set `cargo: true` for Cargo. Supply `secrets.token` if Actions cannot create PRs or you need automatic PR checks. Retire the old release bot and close its pending proposals before switching.
 
-Conflux maintains one `automation/conflux-release` PR. Only a matching merged proposal returns a nonempty `tag`. Gate packaging on that output, build at the caller's SHA and pass the tag to the publisher with `changelog: 'true'` and `create-tag: 'true'`. The Go workflow takes `changelog: true` as a boolean. If publication fails after tagging, rerun the failed job with its original artifacts rather than starting a new proposal.
+Conflux maintains one `automation/conflux-release` PR. **The triggering SHA may
+not be the release SHA.** Choose the publication mode below. Pin the reusable
+workflows to the same full Conflux revision in place of `CONFLUX_SHA`.
+
+### Source releases (including Go modules)
+
+For a library distributed from its Git tag, replace the separate `gh release
+create` job with `publication: source`. Keep your existing CI dependency and
+token. Add `cargo: true` under `with` for a root Cargo package.
+
+```yaml
+name: release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: check
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ch55secake/conflux/.github/workflows/propose.yml@CONFLUX_SHA
+    with:
+      publication: source
+    secrets:
+      token: ${{ secrets.CONFLUX_TOKEN }}
+```
+
+Every surviving run checks out the current default branch with full history.
+Conflux looks for the first changelog change after the latest **published**
+stable tag, verifies the merged same-repository release PR and recomputes its
+metadata in a separate checkout of the merge commit. It creates a lightweight
+tag at that commit, verifies the ref, and publishes a source-only GitHub release
+with generated notes. It then fetches the branch again and opens or refreshes
+the proposal for any later changes. No second push or tag-triggered run is
+required. Obsolete ordinary proposals are discarded before opening a PR.
+
+### External packaging and publication
+
+Use `publication: handoff` when a separate job must build, sign or upload
+assets. It **reserves the tag before packaging**, so run prerequisite checks
+before calling it. A new tag is lightweight. Do not use this mode if the
+publisher must create its own signed or annotated tag. Keep tag-triggered
+publishers separate from this flow.
+
+1. Serialize the **entire caller workflow**, including publication and resume,
+   with `concurrency: {group: release-main, cancel-in-progress: false}`. Use a
+   distinct group from Conflux's job locks. Pending runs may be replaced;
+   each surviving run rediscovers any unfinished release from Git and GitHub.
+2. Call `propose.yml` as `version` with `publication: handoff`. Gate the
+   publisher with `if: needs.version.outputs.tag != ''`. Pass **both**
+   `tag: ${{ needs.version.outputs.tag }}` and
+   `commit: ${{ needs.version.outputs.commit }}` to `go.yml` with
+   `changelog: true`, or check out that commit explicitly for a native build.
+   Pass the same pair to the composite action with `changelog: 'true'`,
+   `publish: 'true'` and no `create-tag`. Never substitute `github.sha`.
+3. Add a job with `needs: publish` calling the same `propose.yml` with
+   `publication: resume`, the same Cargo setting, permissions and secret.
+   It rechecks publication and refreshes the next proposal. It fails if an
+   approval is still pending. Do not run it on failed or skipped publication.
+
+The default `event` mode preserves existing tag-only callers. It emits a tag
+only for the triggering merge, never an older SHA to a publisher assuming
+`github.sha`. It fails explicitly when recovery would require another commit.
+Upgrade the caller to `source` or `handoff` for automatic recovery and resume.
+
+### Recovering a skipped or interrupted release
+
+Dispatch the migrated release workflow on the **default branch**. Use a new
+dispatch rather than rerunning an old workflow pinned to the superseded-commit
+guard. No version bump, changelog edit, or manual SHA input is needed.
+
+For a read-only diagnosis, in a fresh full checkout of the default branch
+with all tags, run `GH_TOKEN=$(gh auth token) conflux propose --repo owner/project
+--github-branch main --json` (add `--cargo` when configured). For `publish`,
+compare `pr`, `commit` and `tag` with the reviewed PR. A missing release with
+a matching lightweight or annotated tag resumes at that tag. If a draft
+already has assets, retry the failed publisher with the **original artifacts**.
+Published tags are not moved or recreated. Conflicting refs, missing public
+tags, mismatched metadata or an unapproved changelog stop reconciliation.
+Investigate the reported discrepancy before retrying. Once publication
+completes, another dispatch is safe and can refresh a missing follow-up PR.
 
 ## Cutover and recovery
 

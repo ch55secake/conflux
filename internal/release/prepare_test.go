@@ -17,6 +17,7 @@ func repository(t *testing.T) (Source, func(...string) string) {
 		return strings.TrimSpace(string(b))
 	}
 	git("init", "-b", "main")
+	git("config", "tag.gpgsign", "false")
 	git("commit", "--allow-empty", "-m", "first")
 	return Source{d, git("rev-parse", "HEAD"), "v1.0.0"}, git
 }

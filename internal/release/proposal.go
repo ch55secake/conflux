@@ -18,6 +18,8 @@ type Proposal struct {
 	Action string   `json:"action"`
 	Base   string   `json:"base"`
 	Tag    string   `json:"tag,omitempty"`
+	Commit string   `json:"commit,omitempty"`
+	PR     int      `json:"pr,omitempty"`
 	Notes  string   `json:"notes,omitempty"`
 	Files  []string `json:"files,omitempty"`
 }
@@ -120,6 +122,12 @@ func packageVersion(manifest, lock string) (string, string, error) {
 // A release PR is recognized by its complete changelog entry and package
 // metadata, independently of whether GitHub merged, rebased or squashed it.
 func Propose(ctx context.Context, dir, repo string, cargo, write bool) (Proposal, error) {
+	return propose(ctx, dir, repo, cargo, write, "")
+}
+
+// Only reconciliation may exclude a tag, after verifying that it pins the
+// approved merge and has no published release. Recompute the original plan.
+func propose(ctx context.Context, dir, repo string, cargo, write bool, omit string) (Proposal, error) {
 	p := Proposal{Action: "none"}
 	if !regexp.MustCompile(`^[\w.-]+/[\w.-]+$`).MatchString(repo) {
 		return p, fmt.Errorf("expected owner/repository")
@@ -128,7 +136,7 @@ func Propose(ctx context.Context, dir, repo string, cargo, write bool) (Proposal
 	if err != nil || strings.TrimSpace(string(shallow)) != "false" {
 		return p, fmt.Errorf("release proposals require a full Git checkout with tags")
 	}
-	base, err := Baseline(ctx, dir, "", "")
+	base, err := Baseline(ctx, dir, "", omit)
 	if err != nil {
 		return p, err
 	}

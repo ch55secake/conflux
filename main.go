@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -99,6 +100,7 @@ func propose(ctx context.Context, args []string, out io.Writer) error {
 	repo := fs.String("repo", os.Getenv("GITHUB_REPOSITORY"), "owner/repository")
 	cargo := fs.Bool("cargo", false, "update the root Cargo package and lockfile")
 	write := fs.Bool("write", false, "write proposed files locally")
+	branch := fs.String("github-branch", "", "reconcile approved merges from a full default-branch checkout using GH_TOKEN")
 	machine := fs.Bool("json", false, "output JSON")
 	if err := parseFlags(fs, args, out); err != nil {
 		return err
@@ -106,7 +108,14 @@ func propose(ctx context.Context, args []string, out io.Writer) error {
 	if fs.NArg() != 0 {
 		return fmt.Errorf("%w: unexpected arguments", errUsage)
 	}
-	p, err := release.Propose(ctx, ".", *repo, *cargo, *write)
+	var p release.Proposal
+	var err error
+	if *branch != "" {
+		g := release.GitHub{Client: http.DefaultClient, Token: os.Getenv("GH_TOKEN")}
+		p, err = g.Reconcile(ctx, ".", *repo, *branch, *cargo, *write)
+	} else {
+		p, err = release.Propose(ctx, ".", *repo, *cargo, *write)
+	}
 	if err != nil {
 		return err
 	}
@@ -124,6 +133,9 @@ func propose(ctx context.Context, args []string, out io.Writer) error {
 		log.row("✓", "Changes", "No releasable changes")
 	case "publish":
 		log.row("✓", "Ready", p.Tag+" matches the committed changelog")
+		if p.Commit != "" {
+			log.item("approved", fmt.Sprintf("PR #%d · %s", p.PR, p.Commit))
+		}
 	case "propose":
 		log.row("→", "Next", p.Tag)
 		action := "would edit"

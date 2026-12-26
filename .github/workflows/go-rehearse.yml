@@ -42,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
       - uses: ch55secake/conflux@4126024ca79e6bde9128628c9603655a29005615
@@ -50,7 +51,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
-      - name: Resolve the version once
+      - name: resolve-release-version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +59,11 @@ jobs:
           COMMIT: ${{ inputs.commit || github.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$COMMIT"
-          test "$COMMIT" = "$GITHUB_SHA"
+          if [[ "$COMMIT" != "$GITHUB_SHA" ]]; then
+            # Cross-run handoffs require the immutable ref reserved by propose.
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$COMMIT"
+          fi
           if [[ -z "$TAG" ]]; then
             last=$(git tag --merged HEAD --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++')
             if [[ -n "$last" ]]; then
@@ -74,9 +79,9 @@ jobs:
           fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            test "$(git rev-list -1 "refs/tags/$TAG")" = "$GITHUB_SHA"
+            test "$(git rev-list -1 "refs/tags/$TAG")" = "$COMMIT"
           else
-            git update-ref "refs/tags/$TAG" "$GITHUB_SHA" ""
+            git update-ref "refs/tags/$TAG" "$COMMIT" ""
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "artifact=release-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -85,7 +90,7 @@ jobs:
         with:
           version: v2.20.6
           install-only: true
-      - name: Build the declared targets
+      - name: build-release-targets
         if: steps.version.outputs.tag != ''
         env:
           BIN: ${{ inputs.binary }}
@@ -104,11 +109,12 @@ jobs:
               done
             done
           fi
-      - name: Verify finished assets
+      - name: verify-release-assets
         if: steps.version.outputs.tag != ''
         env:
           TAG: ${{ steps.version.outputs.tag }}
-        run: conflux publish --repo "$GITHUB_REPOSITORY" --tag "$TAG" --commit "$GITHUB_SHA"
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: conflux publish --repo "$GITHUB_REPOSITORY" --tag "$TAG" --commit "$COMMIT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main' && steps.version.outputs.tag != ''
         with:

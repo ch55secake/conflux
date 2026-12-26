@@ -47,7 +47,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: install-conflux
-        uses: ch55secake/conflux@8f6731f58326b43107c084fed608b988dbf6d191
+        uses: ch55secake/conflux@4126024ca79e6bde9128628c9603655a29005615
         with:
           setup-only: 'true'
       - name: reconcile-approved-release

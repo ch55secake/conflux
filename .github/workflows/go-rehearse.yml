@@ -45,7 +45,7 @@ jobs:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ch55secake/conflux@4126024ca79e6bde9128628c9603655a29005615
+      - uses: ch55secake/conflux@0a9d58d1bb505bb5da188d33063926723de4b40d
         with:
           setup-only: 'true'
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
